@@ -310,14 +310,39 @@ export function toNetz(model: Model): Netz {
   ];
 }
 
+export type Running = Model['running'];
+/** Teil eines Stapels für einen Worker: Indizes in die Felder, Seed für Störungen und Dropout. */
+export type Auftrag = { params: Float32Array[]; running: Running; indices: Int32Array; seed: number };
+export type Teilergebnis = { grads: Float32Array[]; running: Running; loss: number };
+/** Rechnet einen Auftrag: im Worker der Trainingsseite oder im selben Thread. */
+export type Rechner = (auftrag: Auftrag) => Promise<Teilergebnis>;
+
+/** Gradienten über einen Teil des Stapels; BatchNorm mit der Statistik nur dieses Teils. */
+export function teilschritt(patches: Uint8Array, targets: Uint8Array, { params, running, indices, seed }: Auftrag): Teilergebnis {
+  const nextRandom = random(seed), felder = indices.length, inputs = new Float32Array(felder * INPUT);
+  indices.forEach((patchIndex, feld) => augment(patches.subarray(patchIndex * PATCH, (patchIndex + 1) * PATCH), nextRandom,
+    inputs.subarray(feld * INPUT, (feld + 1) * INPUT)));
+  const model: Model = {
+    FloatArray: Float32Array, params, grads: params.map((param) => new Float32Array(param.length)), firstMoments: [], secondMoments: [], running, step: 0,
+  };
+  const loss = gradients(model, inputs, Array.from(indices, (patchIndex) => targets[patchIndex]), nextRandom);
+  return { grads: model.grads as Float32Array[], running, loss };
+}
+
+export const lokal = (patches: Uint8Array, targets: Uint8Array): Rechner => async (auftrag) => teilschritt(patches, targets, auftrag);
+
+const kopie = (running: Running): Running => running.map(({ mean, variance }) => ({ mean: mean.slice(), variance: variance.slice() }));
+
 /**
- * 40 Epochen, Stapel 128, je Stapel frisch gestörte Felder.
+ * 40 Epochen, Stapel 128, je Stapel frisch gestörte Felder. Jeder Stapel wird auf die
+ * Rechner geteilt; Gradienten und BatchNorm-Statistik nach Anteil gemittelt, Adam im Aufrufer.
  * patches: Felder aus cells() hintereinander, targets: Klasse je Feld.
  */
-export function train(patches: Uint8Array, targets: Uint8Array, seed: number,
-  { epochs = 40, batch = 128, onEpoch = (_epoch: number, _loss: number) => {} } = {}): Model {
+export async function train(patches: Uint8Array, targets: Uint8Array, seed: number,
+  { epochs = 40, batch = 128, rechner = [lokal(patches, targets)], onEpoch = (_epoch: number, _loss: number) => {} }:
+  { epochs?: number; batch?: number; rechner?: Rechner[]; onEpoch?: (epoch: number, loss: number) => void } = {}): Promise<Model> {
   const nextRandom = random(seed), model = createModel(nextRandom);
-  const order = Array.from(targets, (_, i) => i);
+  const order = Int32Array.from(targets, (_, i) => i);
   for (let epoch = 0; epoch < epochs; epoch++) {
     for (let i = order.length - 1; i > 0; i--) {
       const j = Math.floor(nextRandom() * (i + 1));
@@ -325,10 +350,27 @@ export function train(patches: Uint8Array, targets: Uint8Array, seed: number,
     }
     let loss = 0;
     for (let i = 0; i < order.length; i += batch) {
-      const indices = order.slice(i, i + batch), inputs = new model.FloatArray(indices.length * INPUT);
-      indices.forEach((patchIndex, feld) => augment(patches.subarray(patchIndex * PATCH, (patchIndex + 1) * PATCH), nextRandom,
-        inputs.subarray(feld * INPUT, (feld + 1) * INPUT)));
-      loss += gradients(model, inputs, indices.map((patchIndex) => targets[patchIndex]), nextRandom) * indices.length;
+      const batchIndices = order.subarray(i, i + batch), teilAnzahl = Math.min(rechner.length, batchIndices.length);
+      const grenze = (nummer: number) => Math.floor((nummer * batchIndices.length) / teilAnzahl);
+      const teile = await Promise.all(rechner.slice(0, teilAnzahl).map((rechne, nummer) => rechne({
+        params: model.params as Float32Array[], running: kopie(model.running),
+        indices: batchIndices.slice(grenze(nummer), grenze(nummer + 1)), seed: (nextRandom() * 2 ** 32) >>> 0,
+      })));
+      model.grads.forEach((gradient) => gradient.fill(0));
+      model.running.forEach(({ mean, variance }) => (mean.fill(0), variance.fill(0)));
+      teile.forEach((teil, nummer) => {
+        const anteil = (grenze(nummer + 1) - grenze(nummer)) / batchIndices.length;
+        teil.grads.forEach((gradient, paramIndex) => {
+          for (let index = 0; index < gradient.length; index++) model.grads[paramIndex][index] += anteil * gradient[index];
+        });
+        teil.running.forEach(({ mean, variance }, layerIndex) => {
+          for (let channel = 0; channel < mean.length; channel++) {
+            model.running[layerIndex].mean[channel] += anteil * mean[channel];
+            model.running[layerIndex].variance[channel] += anteil * variance[channel];
+          }
+        });
+        loss += teil.loss * anteil * batchIndices.length;
+      });
       adam(model);
     }
     onEpoch(epoch, loss / order.length);

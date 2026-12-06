@@ -15,7 +15,9 @@ npm ci --no-audit --no-fund
 seite=modules/lernmodus/android/src/main/assets/trainingsseite
 mkdir -p $seite
 cp trainingsseite/index.html $seite/
-npx --no esbuild trainingsseite/seite.ts --bundle --format=iife --target=chrome120 --log-level=warning --outfile=$seite/seite.js
+for js in seite worker; do
+  npx --no esbuild trainingsseite/$js.ts --bundle --format=iife --target=chrome120 --log-level=warning --outfile=$seite/$js.js
+done
 npx expo prebuild --platform android --no-install --clean
 cd android
 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --console=plain

@@ -68,6 +68,10 @@ Messung. Jeder Messpunkt besteht aus:
   Chrome am Mac öffnet dort die Trainingsseite. Der Modus läuft nur, solange die App im
   Vordergrund ist, und hält solange den Bildschirm an.
 - **Kopplung:** Die Seite zeigt einen Code aus 6 Zeichen, das Handy fragt „Bist das du?“. Erst nach
+  Ja gibt das Handy Daten heraus, und nur an diesen Browser.
+- **Training:** Die Seite holt die Fotos, trainiert den Ziffernleser und misst auf einem festen,
+  nie zum Lernen genutzten Teil der Fotos klassisches Lesen, aktives und neues Netz. Das neue Netz
+  geht ans Handy; dort zeigt ein Dialog die Kennzahlen und warnt, wenn es mehr still falsche
   oder weniger gelesene Werte liefert als das bisherige Lesen. Übernommen wird erst auf Tipp.
 - **Zurückschalten:** Die Seite „Lernen“ listet die Netze mit Datum und Kennzahlen; jedes davon
   oder „Klassisch“ (ohne Netz) lässt sich wieder wählen. Aufbewahrt werden das aktive und die
@@ -82,8 +86,11 @@ Messung. Jeder Messpunkt besteht aus:
 ### Datenschutz
 
 - **Texterkennung läuft vollständig lokal auf dem Smartphone,** ohne Online-Dienst.
-- **Fotos und Tabellendaten verlassen den Entwicklungsrechner nicht,** werden also nicht in eine
-  Cloud gelegt. Auswertungen dazu laufen lokal (Docker).
+- **Training läuft im eigenen Browser am Mac,** ohne Online-Dienst.
+- **Fotos und Tabellendaten verlassen die eigenen Geräte nicht,** werden also nicht in eine Cloud
+  gelegt. Archivfotos gehen per WLAN aufs eigene Handy, die Fotos des Handys per WLAN an den Browser
+  am Mac, verschlüsselt und nur nach Kopplung. Auswertungen am Mac laufen lokal (Docker) oder im
+  Browser.
 
 ### Speicherung
 

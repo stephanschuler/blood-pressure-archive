@@ -241,6 +241,13 @@ Graustufenausschnitt aus dem Raster von Stufe 1.
 
   Von den 25 schweren, die das heutige Segmentlesen abweist, liest das Netz 19 richtig und 1–2
   falsch.
+- **Training auf mehrere Worker geteilt:** Jeder Stapel (128) geht in Teilen an die Worker, der
+  Hauptlauf mittelt die Gradienten. BatchNorm rechnet je Worker mit eigener Statistik, ohne
+  Abgleich; das bleibt in der Seed-Streuung (Tabelle). Node: ein Thread 57,5 min für 40 Epochen,
+  8 Worker 9–10 min. Chrome am Mac, echter Bestand (1.218 Lernfotos, 19.400 Ziffernfelder):
+  33 min. WebGPU war damit nicht nötig.
+- **Chrome stuft einen verborgenen Tab herab:** Worker laufen auf Effizienzkernen, Timer werden
+  gedrosselt, die Restzeit steigt. Die Trainingsseite im sichtbaren Fenster laufen lassen.
 - **Verworfen: Training auf dem Handy.** Hermes rechnet ohne JIT; gemessen 170 ms je Ausschnitt
   und Trainingsschritt unter Hermes am Mac, hochgerechnet aufs S22 16–19 min für ein Nachlernen
   und 8–9 h für ein Neutraining. Das Handy liest nur.

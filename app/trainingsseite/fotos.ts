@@ -6,6 +6,7 @@ export type Ablage = {
   ids(): Promise<number[]>;
   schreiben(id: number, jpeg: Blob): Promise<void>;
   loeschen(id: number): Promise<void>;
+  lesen(id: number): Promise<Blob>;
 };
 
 export type Abgleich = { index: Foto[]; geladen: number; bytes: number; entfernt: number };
@@ -72,5 +73,6 @@ export async function opfs(): Promise<Ablage> {
       await datei.close();
     },
     loeschen: (id) => ordner.removeEntry(String(id)),
+    lesen: async (id) => (await ordner.getFileHandle(String(id))).getFile(),
   };
 }

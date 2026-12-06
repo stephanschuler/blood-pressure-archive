@@ -53,7 +53,7 @@ const FLOATS = SHAPES.reduce((sum, [outputs, inputs]) => sum + outputs * inputs 
 export const FORMAT = 1;
 
 /** Formatversion (Uint32), dann je Schicht w und b als Float32 in der Reihenfolge von Netz. */
-export function toBytes(netz: Netz): Uint8Array {
+export function toBytes(netz: Netz): Uint8Array<ArrayBuffer> {
   const floats = new Float32Array(1 + FLOATS);
   new DataView(floats.buffer).setUint32(0, FORMAT, true);
   let offset = 1;

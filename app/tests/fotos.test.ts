@@ -21,11 +21,12 @@ function handy(ids: number[], stapel = 2, teil = (id: number, form: FormData) =>
 }
 
 function speicher(start: number[] = []) {
-  const inhalt = new Map<number, Uint8Array>(start.map((id) => [id, jpeg(id)]));
+  const inhalt = new Map<number, Uint8Array<ArrayBuffer>>(start.map((id) => [id, jpeg(id)]));
   const ablage: Ablage = {
     ids: async () => [...inhalt.keys()],
     schreiben: async (id, blob) => void inhalt.set(id, new Uint8Array(await blob.arrayBuffer())),
     loeschen: async (id) => void inhalt.delete(id),
+    lesen: async (id) => new Blob([inhalt.get(id)!]),
   };
   return { inhalt, ablage };
 }

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { viaButton, viaEdges } from '../src/erkennung/display';
-import { readValues } from '../src/erkennung/messwerte';
+import { readClassified, readValues } from '../src/erkennung/messwerte';
+import { BLANK } from '../src/erkennung/ziffernleser';
 import { decode, measures } from '../src/erkennung/segments';
 import { szene } from './szene';
 
@@ -39,4 +40,15 @@ test('widersprechen sich die Wege, gilt keiner', () => {
 
 test('ohne Gerät: nichts gelesen', () => {
   assert.deepEqual(readValues(szene(900, 1200, [])), { ...NICHTS, paths: ['none', 'none'] });
+});
+
+test('Netz je Weg: ein Weg genügt, Widerspruch liest nichts, unsicher unter 0,8 im Feld', () => {
+  const weg = (klassen: string, sicher = [1, 1, 1, 1, 1, 1, 1, 1]) =>
+    ({ classes: [...klassen].map((character) => (character === ' ' ? BLANK : Number(character))), confidence: sicher });
+  assert.deepEqual(readClassified([weg('128 8564'), null]), { values: [128, 85, 64], uncertain: [false, false, false] });
+  assert.deepEqual(readClassified([weg('128 8564'), weg('128 8565')]), NICHTS);
+  assert.deepEqual(readClassified([weg('128 85 4'), weg('128 8564')]), { values: [128, 85, 64], uncertain: [false, false, false] });
+  // DIA nur auf einem Weg sicher: sicher; PUL auf keinem: unsicher
+  assert.deepEqual(readClassified([weg('128 8564', [1, 1, 1, 1, 0.7, 1, 0.5, 1]), weg('128 8564', [1, 1, 1, 1, 1, 1, 1, 0.79])]),
+    { values: [128, 85, 64], uncertain: [false, false, true] });
 });

@@ -228,6 +228,20 @@ Graustufenausschnitt aus dem Raster von Stufe 1.
   derselben Datei (`app/src/erkennung/ziffernleser.ts`), die Gewichte gehen ohne Umrechnung ans
   Handy. Format 1: Float32, BatchNorm in die Faltung gefaltet, 489.520 Byte. Der Trainingskern
   liegt in `app/training/`; die App trainiert nie.
+- **Training in TypeScript gegen den Prototyp** (Testsatz ab 1.2.2026, 500 Fotos, Schwelle 0,8):
+
+| Verfahren                           | gelesen | schwer (78): richtig / falsch / abgewiesen |
+|-------------------------------------|---------|--------------------------------------------|
+| PyTorch-Prototyp                    | 92,2 %  | 49 / 0 / 29                                |
+| TypeScript, Seed 0 / 1              | 93,4 % / 95,2 % | 62 / 1 / 15 · 63 / 2 / 13          |
+| TypeScript, 8 Worker, Seed 0 / 1    | 93,0 % / 94,6 % | 62 / 1 / 15 · 59 / 0 / 19          |
+| heutiges Segmentlesen               | 94,0 %  | –                                          |
+
+  Von den 25 schweren, die das heutige Segmentlesen abweist, liest das Netz 19 richtig und 1–2
+  falsch.
+- **Verworfen: Training auf dem Handy.** Hermes rechnet ohne JIT; gemessen 170 ms je Ausschnitt
+  und Trainingsschritt unter Hermes am Mac, hochgerechnet aufs S22 16–19 min für ein Nachlernen
+  und 8–9 h für ein Neutraining. Das Handy liest nur.
 ### Andere Geräte und Tastensuche
 
 - Von 19 Fotos ohne gefundene Taste zeigten viele das **aktuelle Medisana bei schwachem oder

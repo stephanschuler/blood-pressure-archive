@@ -1,14 +1,14 @@
 // Ziffern im entzerrten Display mit einem Faltungsnetz lesen. Dieselbe Datei rechnet in der App und auf der
 // Trainingsseite.
 import { channelMax, resizeArea, type Rgb } from './image';
-import { DIA, PUL, SYS } from './segments';
+import { DIA, PUL, SYS, type Values } from './segments';
 
 const CELLS = [...SYS, ...DIA, ...PUL];
 export const BLANK = 10; // Klasse „leer“, 0–9 sind die Ziffern
 const MARGIN = 12;
 export const PATCH_W = 40, PATCH_H = 56; // mit Rand: das Training verschiebt den Ausschnitt darin
 export const INPUT_W = 32, INPUT_H = 48;
-const PATCH = PATCH_W * PATCH_H, INPUT = INPUT_W * INPUT_H;
+export const PATCH = PATCH_W * PATCH_H, INPUT = INPUT_W * INPUT_H;
 
 /** Ziffernfelder SYS H/Z/E, DIA H/Z/E, PUL Z/E im hellsten Farbkanal, je PATCH_H×PATCH_W Byte. */
 export function cells(display: Rgb): Uint8Array {
@@ -25,8 +25,24 @@ export function cells(display: Rgb): Uint8Array {
   return patches;
 }
 
+/** Klasse je Feld in der Reihenfolge von cells(); null, wenn ein Wert nicht ins Layout passt. */
+export function labels([sys, dia, puls]: [number, number, number]): number[] | null {
+  if (puls >= 100 || sys >= 200 || dia >= 200) return null;
+  const digits = (value: number, width: number) => [...String(value).padStart(width)].map((character) => (character === ' ' ? BLANK : Number(character)));
+  return [...digits(sys, 3), ...digits(dia, 3), ...digits(puls, 2)];
+}
+
+/** Werte aus den Klassen der acht Felder; null je Wert, wenn „leer“ hinter einer Ziffer steht. */
+export function decodeClasses(classes: number[]): Values {
+  const value = (fieldClasses: number[]) =>
+    (fieldClasses.slice(1).includes(BLANK) ? null : Number(fieldClasses.map((fieldClass) => fieldClass % BLANK).join('')) || null);
+  return [value(classes.slice(0, 3)), value(classes.slice(3, 6)), value(classes.slice(6, 8))];
+}
+
 /** Gewichte wie PyTorch: Faltung [aus][ein][3][3], voll verbunden [aus][ein]. */
 export type Layer = { weights: Float32Array; bias: Float32Array };
+/** Das Training rechnet in Float32, die Gradientenprüfung in Float64. */
+export type Floats = Float32Array | Float64Array;
 /** Drei Faltungen 3×3 mit eingefalteter BatchNorm (1→16→32→64), dann 64·6·4→64→11. */
 export type Netz = Layer[];
 
@@ -71,7 +87,8 @@ export function foldBatchNorm({ weights, bias }: Layer, gamma: Float32Array, bet
   return { weights: foldedWeights, bias: foldedBias };
 }
 
-function conv3x3(input: Float32Array, inChannels: number, height: number, width: number, { weights, bias }: Layer, output: Float32Array) {
+export function conv3x3(input: Floats, inChannels: number, height: number, width: number,
+  { weights, bias }: { weights: Floats; bias: Floats }, output: Floats) {
   const planeSize = height * width, outChannels = bias.length;
   for (let outChannel = 0; outChannel < outChannels; outChannel++) {
     const outOffset = outChannel * planeSize;
@@ -112,6 +129,20 @@ function dense(input: Float32Array, { weights, bias }: Layer, output: Float32Arr
   }
 }
 
+/** Ausschnitt INPUT_H×INPUT_W ab (offsetX, offsetY) aus einem Feld, auf Mittel 0 und Standardabweichung 1 normiert. */
+export function crop(patch: Uint8Array | Float32Array, offsetX: number, offsetY: number, input: Floats) {
+  let sum = 0;
+  for (let y = 0; y < INPUT_H; y++) {
+    const rowStart = (y + offsetY) * PATCH_W + offsetX;
+    for (let i = 0; i < INPUT_W; i++) sum += input[y * INPUT_W + i] = patch[rowStart + i];
+  }
+  const mean = sum / INPUT;
+  let squares = 0;
+  for (let i = 0; i < INPUT; i++) squares += (input[i] - mean) ** 2;
+  const standardDeviation = Math.sqrt(squares / (INPUT - 1)) + 1e-3; // wie torch.std: Stichprobe
+  for (let i = 0; i < INPUT; i++) input[i] = (input[i] - mean) / standardDeviation;
+}
+
 /** Klasse (0–9 oder BLANK) und ihre Softmax-Wahrscheinlichkeit je Ziffernfeld aus cells(). */
 export function classify(netz: Netz, patches: Uint8Array): { classes: number[]; confidence: number[] } {
   const input = new Float32Array(INPUT);
@@ -122,17 +153,7 @@ export function classify(netz: Netz, patches: Uint8Array): { classes: number[]; 
   const offsetX = (PATCH_W - INPUT_W) >> 1, offsetY = (PATCH_H - INPUT_H) >> 1;
   const classes: number[] = [], confidence: number[] = [];
   for (let cell = 0; cell < patches.length / PATCH; cell++) {
-    let sum = 0;
-    for (let y = 0; y < INPUT_H; y++) {
-      const rowStart = cell * PATCH + (y + offsetY) * PATCH_W + offsetX;
-      for (let i = 0; i < INPUT_W; i++) sum += input[y * INPUT_W + i] = patches[rowStart + i];
-    }
-    const mean = sum / INPUT;
-    let squares = 0;
-    for (let i = 0; i < INPUT; i++) squares += (input[i] - mean) ** 2;
-    const standardDeviation = Math.sqrt(squares / (INPUT - 1)) + 1e-3; // wie torch.std: Stichprobe
-    for (let i = 0; i < INPUT; i++) input[i] = (input[i] - mean) / standardDeviation;
-
+    crop(patches.subarray(cell * PATCH, (cell + 1) * PATCH), offsetX, offsetY, input);
     conv3x3(input, 1, INPUT_H, INPUT_W, netz[0], convolved1);
     poolRelu(convolved1, 16, INPUT_H, INPUT_W, pooled1);
     conv3x3(pooled1, 16, 24, 16, netz[1], convolved2);

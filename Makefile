@@ -5,11 +5,12 @@ OCR     := $(COMPOSE) run --rm ocr
 HERMES  := $(COMPOSE) run --rm hermes
 OUT     := daten/messlauf
 PARTS   := 12
+SEED    ?= 0
 # Adresse des Macs im WLAN, für Handy-URLs; überschreibbar: make serve-apk LAN_IP=…
 LAN_IP  ?= $(shell ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null)
 export LAN_IP
 
-.PHONY: help images install icons signatur apk serve-apk lan-ip typecheck test test-archiv klein hermes
+.PHONY: help images install icons signatur apk serve-apk lan-ip typecheck test test-archiv klein hermes training
 
 help: ## Befehle anzeigen
 	@awk -F':.*## ' '/^[a-z-]+:.*## / { printf "  make %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -57,3 +58,10 @@ test-archiv: klein ## Erkennung am Fotoarchiv messen; schlägt fehl, wenn die Qu
 
 hermes: klein ## Erkennung unter Hermes wie auf dem Handy messen, Stichprobe aus 20 Fotos; Node zum Vergleich
 	$(HERMES) tools/hermes-lauf.sh /work/$(OUT)/klein /work/$(OUT)/hermes 20
+
+training: test-archiv ## Ziffernleser in TypeScript am Archiv trainieren und messen (40 Epochen, SEED=…)
+	$(OCR) python zeiten.py
+	$(NODE) sh -c 'rm -rf /work/$(OUT)/zellen && mkdir -p /work/$(OUT)/zellen \
+	  && for i in $$(seq 0 $$(($(PARTS) - 1))); do \
+	       npx --yes tsx tools/zellen.ts /work/$(OUT)/klein $$i $(PARTS) /work/$(OUT)/zellen & done; wait'
+	$(NODE) npx --yes tsx tools/training.ts $(SEED)

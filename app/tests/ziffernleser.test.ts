@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { PATCH_H, PATCH_W, cells, classify, foldBatchNorm, fromBytes, toBytes, type Netz } from '../src/erkennung/ziffernleser';
+import {
+  BLANK, PATCH_H, PATCH_W, cells, classify, decodeClasses, foldBatchNorm, fromBytes, labels, toBytes, type Netz,
+} from '../src/erkennung/ziffernleser';
 import { display } from './szene';
 
 /** Gleiche Folge wie im Python-Skript, das die Erwartungswerte mit PyTorch gerechnet hat. */
@@ -58,4 +60,11 @@ test('schneidet die acht Ziffernfelder aus dem Display', () => {
   assert.ok(dark(1) > 2.5 * dark(0) && dark(0) > 0);
   assert.equal(dark(3), 0);
   assert.ok(dark(6) > 0 && dark(7) > 0);
+});
+
+test('Werte und Klassen je Feld', () => {
+  assert.deepEqual(labels([128, 85, 7]), [1, 2, 8, BLANK, 8, 5, BLANK, 7]);
+  assert.equal(labels([120, 80, 100]), null);
+  assert.deepEqual(decodeClasses([1, 2, 8, BLANK, 8, 5, BLANK, 7]), [128, 85, 7]);
+  assert.deepEqual(decodeClasses([1, BLANK, 8, 0, 8, 5, BLANK, BLANK]), [null, 85, null]);
 });

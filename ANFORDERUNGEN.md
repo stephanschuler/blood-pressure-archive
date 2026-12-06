@@ -60,6 +60,13 @@ Messung. Jeder Messpunkt besteht aus:
   oder unsicherem Wert hebt sie ohne Werte auf. Die Fotos liegen in einer eigenen Datenbankdatei,
   weder in der Datensicherung noch im Google-Backup des Handys.
 
+### Lern-Modus
+
+- **Zweck:** Die App lernt aus den aufgehobenen Fotos. Trainiert wird im Browser am Mac, nicht auf
+  dem Handy; die App liest danach mit dem übernommenen Netz.
+- **Einschalten** auf der Seite „Lernen“ der Seitenleiste. Das Handy zeigt eine Adresse im WLAN;
+  Chrome am Mac öffnet dort die Trainingsseite. Der Modus läuft nur, solange die App im
+
 ### Datenschutz
 
 - **Texterkennung läuft vollständig lokal auf dem Smartphone,** ohne Online-Dienst.

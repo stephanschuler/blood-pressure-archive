@@ -32,3 +32,4 @@ png palette                    72   72 palette.png
 png backup                     72   72 backup.png
 png folder                     72   72 folder.png
 png error                      72   72 error.png
+png school                     72   72 school.png

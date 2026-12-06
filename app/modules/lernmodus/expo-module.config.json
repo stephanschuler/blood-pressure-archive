@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["de.g4n.bloodpressurearchive.lernmodus.LernmodusModule"]
+  }
+}

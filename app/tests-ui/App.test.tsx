@@ -36,6 +36,19 @@ jest.mock('expo-file-system', () => ({
   Paths: { cache: 'cache' },
 }));
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn() }));
+// Kotlin-Modul: Zustand und Ereignis nachgebildet, ohne Server
+jest.mock('../modules/lernmodus', () => {
+  const hoerer = new Set<Function>();
+  let adresse: string | null = null;
+  const melden = (neueAdresse: string | null) => { adresse = neueAdresse; hoerer.forEach((h) => h({ adresse })); };
+  return { __esModule: true, default: {
+    adresse: () => adresse,
+    fingerabdruck: () => '3F A0 12 9C 44 D1 7B E2',
+    start: async () => { melden('192.168.1.20:8443'); return adresse; },
+    stop: () => melden(null),
+    addListener: (_: string, h: Function) => { hoerer.add(h); return { remove: () => hoerer.delete(h) }; },
+  } };
+});
 jest.mock('expo-print', () => ({ printToFileAsync: jest.fn(async () => ({ uri: 'file:///cache/druck.pdf' })) }));
 jest.mock('@react-native-community/datetimepicker', () => ({ DateTimePickerAndroid: { open: jest.fn() } }));
 // Compose rendert nativ und ist in Jest leer: Chips und Menüeinträge werden Pressables
@@ -218,6 +231,20 @@ test('Seitenleiste: Akzente wählen und speichern', async () => {
   await fireEvent.press(screen.getByRole('button', { name: 'Gold und Petrol' }));
   expect(db.getSetting('akzent')).toBe('7');
   expect(screen.getByRole('button', { name: 'Gold und Petrol', selected: true })).toBeOnTheScreen();
+});
+
+test('Seitenleiste: Lern-Modus an zeigt die Adresse, aus nimmt sie weg', async () => {
+  await render(<App />);
+  await fireEvent.press(screen.getByLabelText('Menü'));
+  await fireEvent.press(screen.getByRole('tab', { name: 'Lernen' }));
+  expect(screen.getByRole('button', { name: 'Aus', selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'An' }));
+  expect(await screen.findByText('https://192.168.1.20:8443')).toBeOnTheScreen();
+  expect(screen.getByText('Zertifikat 3F A0 12 9C 44 D1 7B E2 …')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'An', selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Aus' }));
+  expect(screen.queryByText(/^https:/)).toBeNull();
+  expect(screen.queryByText(/^Zertifikat/)).toBeNull();
 });
 
 /** Zurück-Taste nachbilden: angemeldete Handler abfangen, den zuletzt angemeldeten auslösen. */

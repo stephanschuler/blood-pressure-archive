@@ -1,6 +1,6 @@
 # Blutdruck-App – Technologie
 
-Stand: Oktober 2026. Anforderungen: [ANFORDERUNGEN.md](ANFORDERUNGEN.md).
+Stand: Dezember 2026. Anforderungen: [ANFORDERUNGEN.md](ANFORDERUNGEN.md).
 
 ## Entscheidungen
 
@@ -15,6 +15,7 @@ Stand: Oktober 2026. Anforderungen: [ANFORDERUNGEN.md](ANFORDERUNGEN.md).
 | Export             | CSV und XLSX von Hand (`fflate` zippt), PDF per `expo-print`, SQLite per `serializeSync()` |
 | Teilen / Drive     | System-Share-Sheet (`expo-sharing`); direkte Drive-API erst bei Bedarf |
 | Texterkennung      | on-device, eigene Segment-Erkennung, ohne trainiertes Modell; **kein** Online-Dienst, **keine** generische OCR |
+| Lern-Modus         | HTTPS-Server im eigenen Kotlin-Modul (NanoHTTPD, tauschbar), Training in Chrome am Mac |
 
 ## Framework
 
@@ -79,6 +80,7 @@ sprechen die Entwicklungsschleife ohne adb (s. u.), `react-native-fast-tflite` u
 ### Entwicklungsschleife
 
 - **Expo Go** (Play Store): für alles ohne eigene native Module — Kamera, Datenbank, EXIF. Kein Build.
+  Die App trägt seit dem Lern-Modus eines (`app/modules/lernmodus/`) und läuft darin nicht mehr.
 - **Dev Client:** nicht eingerichtet; jede Änderung geht über die Release-APK (`make apk`,
   `make serve-apk`).
 
@@ -460,9 +462,49 @@ neue IDs. Das JPEG entsteht beim Aufheben neu über dieselbe Verkleinerung wie f
   Screen auf „In Produktion", sonst laufen die Tokens nach 7 Tagen ab. Lohnt erst für automatischen
   Sync.
 
+## Lern-Modus
+
+Die Seite „Lernen“ der App schaltet einen HTTPS-Server im WLAN ein (`https://<IP>:8443`). Chrome am
+Mac lädt von dort die Trainingsseite, koppelt sich, gleicht die Fotos ab, trainiert, misst und
+schickt das Netz zurück. Code: Kotlin-Modul `app/modules/lernmodus/`, Routen in
+`app/src/lernmodus.ts`, Seite in `app/trainingsseite/`.
+
+### Server
+
+- **NanoHTTPD 2.3.1** (letzte Version 2016, ungepflegt, stabil) hinter einer schmalen eigenen
+  Schnittstelle in `Server.kt`. Ein eigener Server auf `SSLServerSocket` (~150–250 Zeilen HTTP)
+  ersetzt ihn dort, ohne dass sich der Rest ändert.
+- **Fallen in NanoHTTPD:** gzip ist abgeschaltet — NanoHTTPD gzippt `text/*` und JSON chunked,
+  selbst eine 204, und Chrome las die Bytes als nächste Antwort. Status, die NanoHTTPD nicht kennt
+  (422, 504), laufen über einen eigenen Rückfall; sonst bricht die Verbindung ab. Bleibt ein
+  Anfragekörper ungelesen, schließt die Verbindung, sonst stünden seine Bytes als nächste Anfrage
+  auf der Keep-alive-Verbindung.
+- **Nur im Vordergrund:** Der Server stoppt, sobald die App in den Hintergrund geht; solange er
+  läuft, bleibt der Bildschirm an. Er bindet nur an die WLAN-Adresse, mit festem Port, weil Chromes
+  Zertifikatsausnahme je Host gilt.
+
+### Zertifikat und Chrome
+
+- **Selbst erzeugt beim ersten Start:** EC P-256, X.509 von Hand kodiert und selbst geprüft, als
+  PKCS12 in `filesDir` behalten. BouncyCastle hätte die APK um 8–9 MB vergrößert. Ohne IP im
+  Zertifikat: sonst müsste bei jedem IP-Wechsel ein neues entstehen.
+- **Chrome warnt** (unbekannter Aussteller, `COMMON_NAME_INVALID`); nach dem Wegklicken gilt die
+  Ausnahme 7 Tage je Host und Zertifikat. Belegt mit dem S22 und Chrome am Mac: secure context,
+  `crossOriginIsolated` (COOP/COEP an jeder Antwort), WebGPU, OPFS mit etwa 10 GB Kontingent. Ein
+  Eintrag im Schlüsselbund ist nicht nötig.
+- **Fingerabdruck auf der Seite „Lernen“:** die ersten 8 Byte des SHA-256-Fingerabdrucks, so
+  geschrieben wie in Chromes Zertifikatsansicht. Vor dem Wegklicken der Warnung vergleichen: Die
+  Kopplung ist nicht an den TLS-Kanal gebunden. Ein Angreifer im WLAN (ARP-Spoofing) könnte sein
+  eigenes Zertifikat zeigen und `POST /kopplung/<code>` ans Handy durchreichen; beide Seiten zeigten
+  denselben Code, das Cookie landete bei ihm.
+- **Kein HTTP-Cache, keine Service Worker.** `<a download>` scheitert mit „Netzwerkfehler“:
+  Chromes Download-Weg übernimmt die Ausnahme nicht. Dateien aus dem Lern-Modus deshalb immer per
+  `fetch`, gespeichert über `showSaveFilePicker()`.
+
 ## Lokal auf dem Mac
 
 - Docker Desktop mit Rosetta-Emulation für amd64
 - Android-Emulator (Kommandozeilenwerkzeuge oder Android Studio)
 - Android-Handy: Installation aus unbekannten Quellen erlauben
-- Mac und Handy im selben WLAN (`make serve-apk`)
+- Mac und Handy im selben WLAN (`make serve-apk`, Lern-Modus)
+- Chrome für die Trainingsseite des Lern-Modus

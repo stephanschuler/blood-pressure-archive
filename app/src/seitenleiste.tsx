@@ -1,9 +1,11 @@
-// Seitenleiste nach DATENSICHERUNG.md: links die Leiste mit Aussehen, Sicherung, Export, rechts deren Seite.
+// Seitenleiste nach DATENSICHERUNG.md: links die Leiste mit Aussehen, Sicherung, Export, Lernen, rechts deren Seite.
+import { useEvent } from 'expo';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Animated, Image, Modal, Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { Alert, Animated, Image, Modal, Pressable, StyleSheet, Text, View, useColorScheme, type TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
+import Lernmodus from '../modules/lernmodus';
 import { FORMATE, ZIELE, ZIEL_LABEL, zuletzt, type Format, type Ziel } from './export';
 import { RASTER, type Raster } from './raster';
 import { AKZENT_FARBEN, AKZENT_LABEL, AKZENTE, THEMES, THEME_LABEL, type Akzent, type Colors, type Theme } from './theme';
@@ -18,6 +20,7 @@ const SEITEN = [
   ['aussehen', 'Aussehen', require('../assets/palette.png')],
   ['sicherung', 'Sicherung', require('../assets/backup.png')],
   ['export', 'Export', require('../assets/download.png')],
+  ['lernen', 'Lernen', require('../assets/school.png')],
 ] as const;
 type Seite = (typeof SEITEN)[number][0];
 
@@ -112,6 +115,7 @@ export function Seitenleiste({ offen, onClose, theme, onTheme, raster, onRaster,
         </View>
       </>
     ),
+    lernen: <Lernen titel={titel} colors={colors} />,
   }[seite];
 
   return (
@@ -153,6 +157,22 @@ export function Seitenleiste({ offen, onClose, theme, onTheme, raster, onRaster,
         </View>
       </Animated.View>
     </Modal>
+  );
+}
+
+function Lernen({ titel, colors }: { titel: TextStyle; colors: Colors }) {
+  const { adresse } = useEvent(Lernmodus, 'onZustand', { adresse: Lernmodus.adresse() });
+  const schalten = (wahl: 'aus' | 'an') => wahl === 'an'
+    ? Lernmodus.start().catch((error: Error) => Alert.alert('Lern-Modus startet nicht', error.message))
+    : Lernmodus.stop();
+  return (
+    <>
+      <Text style={titel}>Lern-Modus</Text>
+      <Umschalter werte={['aus', 'an'] as const} label={{ aus: 'Aus', an: 'An' }} wert={adresse ? 'an' : 'aus'} onWahl={schalten} colors={colors} />
+      {adresse && <Text selectable style={{ paddingHorizontal: 16, paddingVertical: 8, fontSize: 18, color: colors.text }}>{`https://${adresse}`}</Text>}
+      {adresse && <Text selectable style={{ paddingHorizontal: 16, paddingVertical: 4, fontSize: 14, fontFamily: 'monospace', color: colors.text }}>{`Zertifikat ${Lernmodus.fingerabdruck()} …`}</Text>}
+      <Text style={{ paddingHorizontal: 16, paddingVertical: 4, fontSize: 12, color: colors.sub }}>Im Chrome am Mac öffnen. Vor dem Wegklicken der Zertifikatswarnung über „Erweitert“: In Chromes Zertifikatsansicht muss der SHA-256-Fingerabdruck so beginnen wie hier. Endet, sobald die App in den Hintergrund geht.</Text>
+    </>
   );
 }
 

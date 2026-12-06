@@ -5,7 +5,8 @@ set -e
 # vor dem Build: ohne Schlüssel wären 17 Minuten umsonst
 test -f /signatur/release.keystore || { echo "Kein Release-Schlüssel in /signatur; einmalig: make signatur"; exit 1; }
 mkdir -p /build/app
-rsync -a --delete --exclude node_modules --exclude android --exclude dist /work/app/ /build/app/
+# /android verankert: ohne Schrägstrich fiele auch modules/lernmodus/android/ heraus
+rsync -a --delete --exclude node_modules --exclude /android --exclude dist /work/app/ /build/app/
 cd /build/app
 # wie Android sie meldet (app.config.ts); die Seitenleiste zeigt sie
 export EXPO_PUBLIC_VERSION=$(node -p "require('./app.json').expo.version")-${GIT_HASH:-dev}

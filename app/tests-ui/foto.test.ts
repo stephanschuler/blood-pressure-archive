@@ -3,7 +3,7 @@
 import type { Reading } from '../src/erkennung/messwerte';
 import type { Foto } from '../src/foto';
 
-type Lauf = { runtime: object; fertig: (r: unknown) => void; fehler: (e: Error) => void };
+type Lauf = { runtime: object; fertig: (ergebnis: unknown) => void; fehler: (error: Error) => void };
 const mockLaeufe: Lauf[] = [];
 const mockVerkleinern = { aktiv: 0, max: 0, reihenfolge: [] as string[], fehler: new Set<string>() };
 const mockGeloescht: string[] = [];

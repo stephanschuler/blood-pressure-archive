@@ -416,7 +416,7 @@ test('Import eines schon gespeicherten Messpunkts: ohne Bestätigung übersprung
 test('Import fertig: Snackbar zählt übernommen, schon da und verworfen getrennt; OK schließt', async () => {
   db.insertMesspunkt({ zeit: FOTO.zeit.toISOString(), sys: 128, dia: 85, puls: 64 });
   // das erste trägt Zeit und Werte des schon gespeicherten Messpunkts
-  const galerie = [7, 12, 19].map((h) => ({ ...FOTO, uri: `file:///cache/${h}.jpg`, zeit: new Date(Date.UTC(2026, 0, 1, h)), temporaer: false }));
+  const galerie = [7, 12, 19].map((hour) => ({ ...FOTO, uri: `file:///cache/${hour}.jpg`, zeit: new Date(Date.UTC(2026, 0, 1, hour)), temporaer: false }));
   foto.importPhotos.mockResolvedValue(galerie);
   foto.recognize.mockResolvedValue({ values: [128, 85, 64], uncertain: [false, false, false] } as Reading);
   await render(<App />);

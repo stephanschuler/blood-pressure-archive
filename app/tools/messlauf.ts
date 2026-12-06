@@ -12,6 +12,6 @@ const lines = ['datei,sys,dia,puls,unsicher_sys,unsicher_dia,unsicher_puls,ms'];
 for (const n of names) {
   const t = Date.now();
   const { values, uncertain } = readValues(decodeJpeg(readFileSync(`${dir}/${n}`)));
-  lines.push([n, ...values.map((v) => v ?? ''), ...uncertain, Date.now() - t].join(','));
+  lines.push([n, ...values.map((value) => value ?? ''), ...uncertain, Date.now() - t].join(','));
 }
 writeFileSync(out, lines.join('\n') + '\n');

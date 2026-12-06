@@ -84,9 +84,9 @@ export async function recognize(foto: Foto): Promise<Reading> {
   try {
     const p = verkleinert.then(() => verkleinern(foto));
     verkleinert = p.catch(() => {});
-    return await runOnRuntimeAsync(runtime, (b: Uint8Array) => {
+    return await runOnRuntimeAsync(runtime, (jpegBytes: Uint8Array) => {
       'worklet';
-      return readValues(decodeJpeg(b));
+      return readValues(decodeJpeg(jpegBytes));
     }, await p);
   } finally {
     freigeben(runtime);

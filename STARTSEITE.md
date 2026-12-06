@@ -91,10 +91,17 @@ stehenden Kopf.
 `Oktober 2026` fett mit roter Linie darunter (Herz-Rot `#E53946`). Er haftet beim Scrollen
 unter dem stehenden Kopf, bis der nächste Monat ihn verdrängt.
 
-Rechts trägt er ein Kalendersymbol. **Antippen** öffnet den Datumswähler des Systems, vorbelegt
-mit dem obersten sichtbaren Tag, begrenzt auf älteste Messung bis heute. Nach der Wahl springt die
-Liste zu dem Tag, er leuchtet kurz rot auf. Hat der Tag keine Messung, springt sie zum nächstälteren
-und zeigt unten knapp drei Sekunden: `Keine Messung am 14.05.2024, nächste davor: Mo 13.05.2024`.
+Rechts trägt er ein Kalendersymbol. **Antippen** öffnet die Monatswahl: ein Material-Blatt von
+unten (Expo UI `ModalBottomSheet`, Farben aus Herz-Rot abgeleitet). Oben ein Ausklappmenü `Jahr`
+mit den Jahren, die Messungen haben, darunter die zwölf Monate als Chips in drei Reihen; der Monat
+des obersten sichtbaren Tags ist gewählt, Monate ohne Messung sind gesperrt. Ein Monat schließt das
+Blatt, die Liste springt zu seinem Monatskopf. Wischen, Zurück oder Tippen daneben schließen ohne
+Sprung.
+
+Unten im Blatt `Bestimmten Tag wählen`: öffnet den Datumswähler des Systems, vorbelegt mit dem
+obersten sichtbaren Tag, begrenzt auf älteste Messung bis heute. Nach der Wahl springt die Liste zu
+dem Tag, er leuchtet kurz rot auf. Hat der Tag keine Messung, springt sie zum nächstälteren und
+zeigt unten knapp drei Sekunden: `Keine Messung am 14.05.2024, nächste davor: Mo 13.05.2024`.
 
 ### 6. Wochenzeile
 

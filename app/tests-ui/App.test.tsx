@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 // Oberfläche mit echter SQLite-Datenbank (node:sqlite); Kamera, Bildauswahl und Erkennung sind Attrappen.
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { Alert, Appearance, BackHandler, Dimensions, SectionList } from 'react-native';
 
 import type { Reading } from '../src/erkennung/messwerte';
@@ -36,6 +36,21 @@ jest.mock('expo-file-system', () => ({
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn() }));
 jest.mock('expo-print', () => ({ printToFileAsync: jest.fn(async () => ({ uri: 'file:///cache/druck.pdf' })) }));
 jest.mock('@react-native-community/datetimepicker', () => ({ DateTimePickerAndroid: { open: jest.fn() } }));
+// Compose rendert nativ und ist in Jest leer: Chips und Menüeinträge werden Pressables
+jest.mock('@expo/ui/jetpack-compose', () => {
+  const { createElement } = require('react');
+  const { Pressable, Text, View } = require('react-native');
+  const huelle = () => ({ children }: any) => createElement(View, null, children);
+  const knopf = () => Object.assign(
+    ({ children, onClick, enabled = true, selected }: any) => createElement(Pressable, { onPress: onClick, disabled: !enabled, accessibilityState: { disabled: !enabled, selected } }, children),
+    { Label: huelle(), Text: huelle() },
+  );
+  return {
+    Host: huelle(), ModalBottomSheet: ({ children }: any) => createElement(View, { testID: 'monatswahl' }, children), Column: huelle(), Row: huelle(), ExposedDropdownMenuBox: huelle(), ExposedDropdownMenu: huelle(),
+    Text, TextField: () => null, FilterChip: knopf(), DropdownMenuItem: knopf(), TextButton: knopf(), useNativeState: (value: unknown) => ({ value }),
+  };
+});
+jest.mock('@expo/ui/jetpack-compose/modifiers', () => ({ fillMaxWidth: () => ({}), menuAnchor: () => ({}), padding: () => ({}), weight: () => ({}) }));
 
 const foto = fotoModule as jest.Mocked<typeof fotoModule>;
 const FOTO: Foto = { uri: 'file:///cache/foto.jpg', zeit: new Date('2026-01-01T07:00:00Z'), zeitAngenommen: false, temporaer: true };
@@ -453,14 +468,30 @@ test('gleiche Zeit, andere erkannte Werte: Bestätigung wie gewohnt', async () =
   expect(db.listMessungen()[0].punkte).toHaveLength(1);
 });
 
-test('Monatskopf öffnet den Datumswähler; Tag ohne Messung: Sprung zum Tag davor mit Hinweis', async () => {
+test('Monatskopf öffnet die Monatswahl: Jahr wählen, Monat ohne Messung gesperrt, Sprung zum Monatskopf', async () => {
+  db.insertMesspunkt({ zeit: new Date(2026, 0, 3, 7).toISOString(), sys: 140, dia: 90, puls: 70 });
+  db.insertMesspunkt({ zeit: new Date(2025, 2, 10, 7).toISOString(), sys: 130, dia: 85, puls: 60 });
+  const scroll = jest.spyOn(SectionList.prototype, 'scrollToLocation').mockImplementation(() => {});
+  await render(<App />);
+  await fireEvent.press(screen.getByText('Januar 2026'));
+  const blatt = within(screen.getByTestId('monatswahl'));
+  await fireEvent.press(blatt.getByText('2025'));
+  expect(blatt.getByText('Feb')).toBeDisabled();
+  await fireEvent.press(blatt.getByText('Mär'));
+  // Abschnitte neueste zuerst: 1 ist März 2025; itemIndex 0 ist sein Monatskopf
+  expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ sectionIndex: 1, itemIndex: 0 }));
+  await waitFor(() => expect(screen.queryByTestId('monatswahl')).toBeNull());
+});
+
+test('Monatswahl: bestimmter Tag über den Datumswähler; Tag ohne Messung: Sprung zum Tag davor mit Hinweis', async () => {
   db.insertMesspunkt({ zeit: new Date(2026, 0, 1, 7).toISOString(), sys: 130, dia: 85, puls: 60 });
   db.insertMesspunkt({ zeit: new Date(2026, 0, 3, 7).toISOString(), sys: 140, dia: 90, puls: 70 });
   await render(<App />);
   expect(screen.getByLabelText('Zeitleiste')).toBeOnTheScreen();
   await fireEvent.press(screen.getByText('Januar 2026'));
+  await fireEvent.press(screen.getByText('Bestimmten Tag wählen'));
   const open = DateTimePickerAndroid.open as jest.Mock;
-  expect(open).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
   await act(() => open.mock.calls[0][0].onChange({ type: 'set' }, new Date(2026, 0, 2, 12)));
   expect(screen.getByText('Keine Messung am 02.01.2026, nächste davor: Do 01.01.2026')).toBeOnTheScreen();
 });

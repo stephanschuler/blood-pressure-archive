@@ -1,8 +1,13 @@
 // Übersicht der Messungen, Aufbau nach STARTSEITE.md.
+import {
+  Column, DropdownMenuItem, ExposedDropdownMenu, ExposedDropdownMenuBox, FilterChip, Host, ModalBottomSheet, Row,
+  Text as UiText, TextButton, TextField, useNativeState, type ModalBottomSheetRef,
+} from '@expo/ui/jetpack-compose';
+import { fillMaxWidth, menuAnchor, padding, weight } from '@expo/ui/jetpack-compose/modifiers';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import * as Haptics from 'expo-haptics';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Animated, Easing, PanResponder, Platform, Pressable, SectionList, Text, View, useWindowDimensions, type ViewToken } from 'react-native';
+import { Animated, Easing, PanResponder, Platform, Pressable, SectionList, Text, View, useColorScheme, useWindowDimensions, type ViewToken } from 'react-native';
 import Svg, { Circle, G, Line, Path, Polygon, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 
 import {
@@ -38,6 +43,7 @@ export function Startseite({ messungen, auswahl, raster, colors, onEdit, onDelet
   const [offen, setOffen] = useState(new Set<number>());
   const [markiert, setMarkiert] = useState<number | null>(null);
   const [hinweis, setHinweis] = useState<string | null>(null);
+  const [wahl, setWahl] = useState<Date | null>(null);
   const ms = useMemo(() => filtern(messungen, auswahl), [messungen, auswahl]);
   const abschnitte = useMemo(() => gliedern(ms), [ms]);
   const m = MASSE[raster];
@@ -129,9 +135,9 @@ export function Startseite({ messungen, auswahl, raster, colors, onEdit, onDelet
           getItemLayout={(_, i) => ({ length: lage.laenge[i], offset: lage.versatz[i], index: i })}
           renderSectionHeader={({ section }) => (
             <Pressable
-              onPress={datumWaehlen}
+              onPress={() => setWahl(oben.current)}
               accessibilityRole="button"
-              accessibilityHint="Datum wählen"
+              accessibilityHint="Monat wählen"
               style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.bg, paddingTop: m.kopf[0], paddingBottom: m.kopf[1], borderBottomWidth: 2, borderColor: ROT }}
             >
               <Text numberOfLines={1} style={{ flex: 1, lineHeight: ZEILE.kopf, color: colors.text, fontWeight: '700' }}>{MONAT_LANG[section.monat.getMonth()]} {section.monat.getFullYear()}</Text>
@@ -148,6 +154,15 @@ export function Startseite({ messungen, auswahl, raster, colors, onEdit, onDelet
           ListEmptyComponent={<Text style={{ color: colors.sub, marginTop: 12 }}>Keine Messungen am {LABEL[auswahl]}.</Text>}
         />
         {aeltester && <Henkel abschnitte={abschnitte} sichtbar={sichtbar} onZiel={springen} onZiehen={ziehenMelden} colors={colors} />}
+        {wahl && (
+          <Monatswahl
+            abschnitte={abschnitte}
+            start={wahl}
+            onMonat={(sectionIndex) => liste.current?.scrollToLocation({ sectionIndex, itemIndex: 0, viewOffset: 0, animated: false })}
+            onTag={datumWaehlen}
+            onZu={() => setWahl(null)}
+          />
+        )}
         {hinweis && (
           <View pointerEvents="none" style={{ position: 'absolute', left: 16, right: 16, bottom: 12, backgroundColor: '#333', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12 }}>
             <Text style={{ color: '#fff', fontSize: 13 }}>{hinweis}</Text>
@@ -159,6 +174,69 @@ export function Startseite({ messungen, auswahl, raster, colors, onEdit, onDelet
         {['SYS', 'DIA', 'PUL'].map((l) => <Text key={l} style={{ flex: 1, textAlign: 'right', fontSize: 11, color: colors.sub }}>{l}</Text>)}
       </View>
     </View>
+  );
+}
+
+type MonatswahlProps = { abschnitte: Abschnitt[]; start: Date; onMonat: (sectionIndex: number) => void; onTag: () => void; onZu: () => void };
+
+/** Material-Blatt: Jahr aus dem Ausklappmenü, darunter die Monate; wählbar nur Monate mit Messung. */
+function Monatswahl({ abschnitte, start, onMonat, onTag, onZu }: MonatswahlProps) {
+  const abschnittJeMonat = useMemo(() => new Map(abschnitte.map((abschnitt, i) => [abschnitt.monat.getTime(), i])), [abschnitte]);
+  const jahre = useMemo(() => [...new Set(abschnitte.map((abschnitt) => abschnitt.monat.getFullYear()))], [abschnitte]);
+  const [jahr, setJahr] = useState(start.getFullYear());
+  const [menue, setMenue] = useState(false);
+  const jahrFeld = useNativeState(String(jahr));
+  const blatt = useRef<ModalBottomSheetRef>(null);
+  const schema = useColorScheme() === 'dark' ? 'dark' : 'light';
+  const schliessen = async () => {
+    await blatt.current?.hide();
+    onZu();
+  };
+
+  return (
+    <Host matchContents colorScheme={schema} seedColor={ROT}>
+      <ModalBottomSheet ref={blatt} onDismissRequest={onZu} skipPartiallyExpanded>
+        <Column verticalArrangement={{ spacedBy: 16 }} modifiers={[padding(16, 0, 16, 24)]}>
+          <UiText style={{ typography: 'titleLarge' }}>Monat wählen</UiText>
+          <ExposedDropdownMenuBox expanded={menue} onExpandedChange={setMenue}>
+            <TextField value={jahrFeld} readOnly modifiers={[menuAnchor(), fillMaxWidth()]}>
+              <TextField.Label><UiText>Jahr</UiText></TextField.Label>
+              <TextField.TrailingIcon><UiText>▾</UiText></TextField.TrailingIcon>
+            </TextField>
+            <ExposedDropdownMenu expanded={menue} onDismissRequest={() => setMenue(false)}>
+              {jahre.map((menueJahr) => (
+                <DropdownMenuItem key={menueJahr} onClick={() => { setJahr(menueJahr); jahrFeld.value = String(menueJahr); setMenue(false); }}>
+                  <DropdownMenuItem.Text><UiText>{String(menueJahr)}</UiText></DropdownMenuItem.Text>
+                </DropdownMenuItem>
+              ))}
+            </ExposedDropdownMenu>
+          </ExposedDropdownMenuBox>
+          <Column verticalArrangement={{ spacedBy: 8 }}>
+            {[0, 4, 8].map((ersterMonat) => (
+              <Row key={ersterMonat} horizontalArrangement={{ spacedBy: 8 }}>
+                {MONAT.slice(ersterMonat, ersterMonat + 4).map((name, spalte) => {
+                  const sectionIndex = abschnittJeMonat.get(new Date(jahr, ersterMonat + spalte, 1).getTime());
+                  return (
+                    <FilterChip
+                      key={name}
+                      selected={jahr === start.getFullYear() && ersterMonat + spalte === start.getMonth()}
+                      enabled={sectionIndex !== undefined}
+                      onClick={() => { if (sectionIndex !== undefined) onMonat(sectionIndex); schliessen(); }}
+                      modifiers={[weight(1)]}
+                    >
+                      <FilterChip.Label><UiText style={{ textAlign: 'center' }} modifiers={[fillMaxWidth()]}>{name}</UiText></FilterChip.Label>
+                    </FilterChip>
+                  );
+                })}
+              </Row>
+            ))}
+          </Column>
+          <TextButton onClick={async () => { await schliessen(); onTag(); }}>
+            <UiText>Bestimmten Tag wählen</UiText>
+          </TextButton>
+        </Column>
+      </ModalBottomSheet>
+    </Host>
   );
 }
 

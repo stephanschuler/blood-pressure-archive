@@ -342,6 +342,10 @@ Segmente, Plausibilität), `messwerte.ts` (Kombination, Markierung „unsicher" 
 
 - `make test-archiv` schlägt fehl unter 87,5 % gelesen oder bei mehr als 5 unmarkiert falschen
   Werten in der Handerfassung (`ocr-prototyp/auswertung_ts.py`).
+- **Woran abgewiesene Fotos scheitern** (3.12.2026; `readValues()` meldet den Ausgang je Weg, der
+  Archivtest zählt): von 187 scheitern 150 auf beiden Wegen am Segmentmuster, 14 an Werten, die
+  sich zwischen den Wegen widersprechen, 12 an unplausiblen Werten und nur 11 ganz oder teilweise
+  an der Displaysuche. Der Hebel liegt im Segmentlesen, nicht im Finden des Displays.
 - **Vorzeichenfix im Tastenweg (5.10.2026):** `cropRegion` drehte mit `−angle` und verdoppelte die
   Neigung, statt sie aufzuheben; aus Python übernommen. `GLASS` und `BAND` waren auf die verdrehten
   Ausschnitte eingemessen, deshalb allein mit `+angle` schlechter (still falsch 6). Die Tastenwinkel

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { MIGRATIONS, deleteMesspunkt, einspielen, getSetting, hasMesspunkt, insertMesspunkt, listMessungen, migrate, setSetting, updateMesspunkt, zaehlen } from '../src/datenbank';
+import { FOTO_MIGRATIONS, MIGRATIONS, deleteMesspunkt, einspielen, getSetting, hasMesspunkt, insertFoto, insertMesspunkt, listMessungen, migrate, migrateFotos, setSetting, updateMesspunkt, zaehlen, zaehlenFotos } from '../src/datenbank';
 import { memoryDb } from './sqlite';
 
 const version = (db: ReturnType<typeof memoryDb>) => db.getFirstSync<{ user_version: number }>('PRAGMA user_version')!.user_version;
@@ -118,4 +118,21 @@ test('Sicherung einer neueren App-Version oder fremde Datenbank: nichts übernom
   fremd.execSync('CREATE TABLE rezept (name TEXT)');
   assert.throws(() => einspielen(ziel, fremd));
   assert.equal(zaehlen(ziel), 0);
+});
+
+test('Fotos: eigenes Schema mit eigenem Migrationsstand, Bytes unverändert, nicht in der Messwert-Datenbank', () => {
+  const db = memoryDb();
+  migrate(db);
+  migrateFotos(db);
+  migrateFotos(db);
+  assert.equal(db.getFirstSync<{ user_version: number }>('PRAGMA fotos.user_version')!.user_version, FOTO_MIGRATIONS.length);
+  assert.equal(version(db), MIGRATIONS.length);
+  const jpeg = new Uint8Array([0xff, 0xd8, 0, 1, 0xff, 0xd9]);
+  insertFoto(db, { zeit: '2026-01-01T07:00:00.000Z', sys: 130, dia: 85, puls: 60, jpeg });
+  insertFoto(db, { zeit: '2026-01-01T07:05:00.000Z', sys: null, dia: null, puls: null, jpeg });
+  const fotos = db.getAllSync<{ sys: number | null; puls: number | null; jpeg: Uint8Array }>('SELECT sys, puls, jpeg FROM fotos.foto ORDER BY id');
+  assert.deepEqual(fotos.map((foto) => [foto.sys, foto.puls]), [[130, 60], [null, null]]);
+  assert.equal(zaehlenFotos(db), 2);
+  assert.deepEqual(new Uint8Array(fotos[0].jpeg), jpeg);
+  assert.equal(db.getFirstSync("SELECT 1 FROM main.sqlite_master WHERE name = 'foto'"), null);
 });

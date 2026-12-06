@@ -54,6 +54,11 @@ Messung. Jeder Messpunkt besteht aus:
   entsteht kein zweiter. Liest die Erkennung genau diese Werte, entfällt die Bestätigung.
 - **Meldung nach Import und Aufnahme:** Ist das letzte importierte oder aufgenommene Foto erledigt,
   nennt eine Snackbar getrennt, wie viele übernommen, schon vorhanden und verworfen wurden.
+- **Fotos zum Nachlernen:** Liest die Erkennung einen Wert nicht oder unsicher, oder ändert der
+  Nutzer beim Übernehmen einen gelesenen Wert, hebt die App das Foto auf: so verkleinert, wie die
+  Erkennung es sieht, mit Aufnahmezeit und bestätigten Werten. Ein verworfenes Foto mit fehlendem
+  oder unsicherem Wert hebt sie ohne Werte auf. Die Fotos liegen in einer eigenen Datenbankdatei,
+  weder in der Datensicherung noch im Google-Backup des Handys.
 
 ### Datenschutz
 

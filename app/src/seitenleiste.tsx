@@ -26,11 +26,11 @@ const FORMAT_ICON: Record<Format, number> = {
 };
 const ZIEL_ICON: Record<Ziel, number> = { ordner: require('../assets/folder.png'), teilen: require('../assets/share.png') };
 
-export function Seitenleiste({ offen, onClose, theme, onTheme, raster, onRaster, akzent, onAkzent, sicherung, format, onFormat, ziel, onZiel, onExport, exportiert, fehler, colors }: {
+export function Seitenleiste({ offen, onClose, theme, onTheme, raster, onRaster, akzent, onAkzent, sicherung, format, onFormat, ziel, onZiel, onExport, exportiert, fotos, fehler, colors }: {
   offen: boolean; onClose: () => void; theme: Theme; onTheme: (t: Theme) => void; raster: Raster; onRaster: (r: Raster) => void;
   akzent: Akzent; onAkzent: (a: Akzent) => void; sicherung: Eintrag[];
   format: Format; onFormat: (f: Format) => void; ziel: Ziel; onZiel: (z: Ziel) => void; onExport: () => void; exportiert: string | null;
-  fehler: string | null; colors: Colors;
+  fotos: number; fehler: string | null; colors: Colors;
 }) {
   const insets = useSafeAreaInsets();
   const schema = useColorScheme() === 'dark' ? 'dark' : 'light';
@@ -141,7 +141,8 @@ export function Seitenleiste({ offen, onClose, theme, onTheme, raster, onRaster,
                 <Text style={{ fontSize: 11, color: s === seite ? colors.text : colors.sub, fontWeight: s === seite ? '600' : '400' }}>{label}</Text>
               </Pressable>
             ))}
-            <Text style={{ marginTop: 'auto', paddingHorizontal: 4, paddingVertical: 8, fontSize: 9, color: colors.sub, textAlign: 'center' }}>{VERSION.replace('-', '\n')}</Text>
+            <Text accessibilityLabel={`${fotos} Fotos zum Nachlernen`} style={{ marginTop: 'auto', paddingHorizontal: 4, fontSize: 9, color: colors.sub, textAlign: 'center' }}>{`${fotos}\nFotos`}</Text>
+            <Text style={{ paddingHorizontal: 4, paddingVertical: 8, fontSize: 9, color: colors.sub, textAlign: 'center' }}>{VERSION.replace('-', '\n')}</Text>
             {fehler && (
               <Pressable onPress={() => Alert.alert('Erkennung gescheitert', fehler)} accessibilityRole="button" accessibilityLabel="Erkennung gescheitert" style={{ alignItems: 'center', paddingBottom: 12 }}>
                 <Image source={require('../assets/error.png')} style={{ width: 24, height: 24, tintColor: colors.up }} />

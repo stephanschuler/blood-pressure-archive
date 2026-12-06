@@ -5,7 +5,7 @@ import { Alert, Animated, Appearance, BackHandler, Easing, Image, Keyboard, Pres
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { parseAuswahl, type Auswahl } from './src/auswertung';
-import { deleteMesspunkt, einspielen, getSetting, insertMesspunkt, listMessungen, migrate, setSetting, sichern, updateMesspunkt, zaehlen, type Messung } from './src/db';
+import { deleteMesspunkt, einspielen, getSetting, insertMesspunkt, listMessungen, migrate, setSetting, sichern, updateMesspunkt, zaehlen, zaehlenFotos, type Messung } from './src/db';
 import { bericht } from './src/bericht';
 import { dateiOeffnen, dateiname, inOrdnerSpeichern, pdf, teilen } from './src/datensicherung';
 import type { Values } from './src/erkennung/segments';
@@ -206,7 +206,7 @@ function Main() {
         <IconButton label="Foto aufnehmen" icon={require('./assets/add-a-photo.png')} onPress={async () => enqueue(await takePhoto())} />
       </View>
       {meldung && <Importmeldung meldung={meldung} onClose={quittieren} unten={insets.bottom + 84} colors={colors} />}
-      <Seitenleiste offen={menue} onClose={() => setMenue(false)} theme={theme} onTheme={waehleTheme} raster={raster} onRaster={waehleRaster} akzent={akzent} onAkzent={waehleAkzent} sicherung={sicherung} format={format} onFormat={waehleFormat} ziel={ziel} onZiel={waehleZiel} onExport={exportieren} exportiert={exportiert} fehler={erkennungsfehler()} colors={colors} />
+      <Seitenleiste offen={menue} onClose={() => setMenue(false)} theme={theme} onTheme={waehleTheme} raster={raster} onRaster={waehleRaster} akzent={akzent} onAkzent={waehleAkzent} sicherung={sicherung} format={format} onFormat={waehleFormat} ziel={ziel} onZiel={waehleZiel} onExport={exportieren} exportiert={exportiert} fotos={menue ? zaehlenFotos() : 0} fehler={erkennungsfehler()} colors={colors} />
       <StatusBar style="auto" />
     </View>
   );
@@ -240,7 +240,7 @@ function Zeit({ zeit, onChange, colors }: { zeit: Date; onChange: (d: Date) => v
 }
 
 function Bestaetigung({ offen, nr, gesamt, bereit, onDone, colors }: {
-  offen: Offen; nr: number; gesamt: number; bereit: number; onDone: (ausgang: 'uebernommen' | 'verworfen') => void; colors: Colors;
+  offen: Offen; nr: number; gesamt: number; bereit: number; onDone: (ausgang: 'uebernommen' | 'verworfen', punkt?: Omit<Messpunkt, 'id'>) => void; colors: Colors;
 }) {
   const { foto, reading } = offen;
   const [zeit, setZeit] = useState(foto.zeit);
@@ -250,7 +250,11 @@ function Bestaetigung({ offen, nr, gesamt, bereit, onDone, colors }: {
       unsicher={reading!.uncertain}
       bild={foto.uri}
       links={[{ label: 'Verwerfen', icon: require('./assets/delete.png'), onPress: () => onDone('verworfen') }]}
-      onSave={(w) => { insertMesspunkt({ zeit: zeit.toISOString(), ...w }); onDone('uebernommen'); }}
+      onSave={(werte) => {
+        const punkt = { zeit: zeit.toISOString(), ...werte };
+        insertMesspunkt(punkt);
+        onDone('uebernommen', punkt);
+      }}
       colors={colors}
     >
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>

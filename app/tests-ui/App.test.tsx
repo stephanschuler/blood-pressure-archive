@@ -22,12 +22,14 @@ declare global { var testDb: ReturnType<typeof memoryDb>; var sicherung: ReturnT
 jest.mock('expo-sqlite', () => ({
   deserializeDatabaseSync: () => globalThis.sicherung,
   openDatabaseSync: () => new Proxy({}, {
-    // App.tsx migriert schon beim Laden, vor beforeEach: dann erste Datenbank hier anlegen
-    get: (_, k: string) => (...a: unknown[]) => ((globalThis.testDb ??= require('../tests/sqlite').memoryDb()) as any)[k](...a),
+    // App.tsx migriert schon beim Laden, vor beforeEach: dann erste Datenbank hier anlegen.
+    // memoryDb() hängt fotos selbst an, das ATTACH aus db.ts entfällt.
+    get: (_, method: string) => (...parameters: unknown[]) => method === 'execSync' && /^ATTACH/.test(parameters[0] as string) ? undefined
+      : ((globalThis.testDb ??= require('../tests/sqlite').memoryDb()) as any)[method](...parameters),
   }),
 }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
-jest.mock('../src/foto', () => ({ takePhoto: jest.fn(), importPhotos: jest.fn(), pendingPhotos: jest.fn(), recognize: jest.fn(), discard: jest.fn() }));
+jest.mock('../src/foto', () => ({ takePhoto: jest.fn(), importPhotos: jest.fn(), pendingPhotos: jest.fn(), recognize: jest.fn(), discard: jest.fn(), jpeg: jest.fn() }));
 jest.mock('expo-file-system', () => ({
   Directory: { pickDirectoryAsync: jest.fn() },
   File: Object.assign(jest.fn(() => ({ uri: 'file:///cache/datei', create: jest.fn(), write: jest.fn(), bytes: async () => new Uint8Array([37]), delete: jest.fn() })), { pickFileAsync: jest.fn() }),
@@ -61,7 +63,10 @@ beforeEach(() => {
   globalThis.testDb = memoryDb();
   db.migrate();
   foto.pendingPhotos.mockResolvedValue([]);
+  foto.jpeg.mockResolvedValue(new Uint8Array([0xff, 0xd8]));
 });
+
+const aufgehoben = () => globalThis.testDb.getAllSync<{ zeit: string; sys: number | null; dia: number | null; puls: number | null }>('SELECT zeit, sys, dia, puls FROM fotos.foto ORDER BY id');
 
 test('beim Start liegengebliebene Aufnahme: gleich zur Bestätigung', async () => {
   foto.pendingPhotos.mockResolvedValue([FOTO]);
@@ -751,4 +756,32 @@ test('Export: PDF über den Druckdienst in den Ordner', async () => {
   expect((printToFileAsync as jest.Mock).mock.calls[0][0].html).toContain('128/85');
   expect(createFile).toHaveBeenLastCalledWith(expect.stringMatching(/\.pdf$/), 'application/pdf');
   expect(write).toHaveBeenLastCalledWith(new Uint8Array([37]));
+});
+
+test('Fotos zum Nachlernen: korrigiertes mit bestätigten Werten, unlesbares verworfenes ohne, sicher gelesenes nicht', async () => {
+  const galerie = [7, 12, 19].map((hour) => ({ ...FOTO, uri: `file:///cache/${hour}.jpg`, zeit: new Date(Date.UTC(2026, 0, 1, hour)), temporaer: false }));
+  const gelesen: Record<string, Reading> = {
+    [galerie[0].uri]: { values: [128, 85, 64], uncertain: [false, false, false] },
+    [galerie[1].uri]: { values: [128, 85, 64], uncertain: [false, false, false] },
+    [galerie[2].uri]: { values: [null, null, null], uncertain: [false, false, false] },
+  };
+  foto.importPhotos.mockResolvedValue(galerie);
+  foto.recognize.mockImplementation(async (galeriefoto) => gelesen[galeriefoto.uri]);
+  await render(<App />);
+  await fireEvent.press(screen.getByLabelText('Fotos importieren'));
+  await screen.findByText('Foto 1 von 3');
+  await fireEvent.press(screen.getByLabelText('Speichern'));
+  await screen.findByText('Foto 2 von 3');
+  await fireEvent.changeText(screen.getByLabelText('SYS'), '138');
+  await fireEvent.press(screen.getByLabelText('Speichern'));
+  await screen.findByText('Foto 3 von 3');
+  await fireEvent.press(screen.getByLabelText('Verwerfen'));
+  await waitFor(() => expect(aufgehoben()).toEqual([
+    { zeit: galerie[1].zeit.toISOString(), sys: 138, dia: 85, puls: 64 },
+    { zeit: galerie[2].zeit.toISOString(), sys: null, dia: null, puls: null },
+  ]));
+  expect(foto.jpeg.mock.calls.map(([galeriefoto]) => galeriefoto.uri)).toEqual([galerie[1].uri, galerie[2].uri]);
+  await waitFor(() => expect(foto.discard).toHaveBeenCalledTimes(3));
+  await fireEvent.press(screen.getByLabelText('Menü'));
+  expect(screen.getByLabelText('2 Fotos zum Nachlernen')).toBeOnTheScreen();
 });

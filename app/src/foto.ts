@@ -75,19 +75,21 @@ async function verkleinern(foto: Foto): Promise<Uint8Array> {
   return bytes;
 }
 
-/**
- * Foto verkleinern (lange Seite 1200 px, EXIF-Drehung angewendet) und Messwerte lesen. Höchstens
- * RUNTIMES Fotos zugleich, in Reihenfolge der Aufrufe.
- */
+/** Das Foto, wie die Erkennung es sieht: lange Seite 1200 px, EXIF-Drehung angewendet. */
+export function jpeg(foto: Foto): Promise<Uint8Array> {
+  const verkleinerung = verkleinert.then(() => verkleinern(foto));
+  verkleinert = verkleinerung.catch(() => {});
+  return verkleinerung;
+}
+
+/** jpeg() und Messwerte lesen. Höchstens RUNTIMES Fotos zugleich, in Reihenfolge der Aufrufe. */
 export async function recognize(foto: Foto): Promise<Reading> {
   const runtime = await belegen();
   try {
-    const p = verkleinert.then(() => verkleinern(foto));
-    verkleinert = p.catch(() => {});
     return await runOnRuntimeAsync(runtime, (jpegBytes: Uint8Array) => {
       'worklet';
       return readValues(decodeJpeg(jpegBytes));
-    }, await p);
+    }, await jpeg(foto));
   } finally {
     freigeben(runtime);
   }

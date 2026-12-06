@@ -404,6 +404,13 @@ eine schmale Schnittstelle `Sql`, damit die Tests sie mit `node:sqlite` prüfen.
 eine Liste von SQL-Anweisungen, der Stand steht in `PRAGMA user_version`; `migrate()` spielt sie
 beim App-Start ein, je Migration eine Transaktion. Nur anhängen, nie ändern.
 
+**Fotos zum Nachlernen** liegen in einer eigenen Datei `fotos.db`, die `app/src/db.ts` beim Öffnen
+als Schema `fotos` anhängt; eigene Migrationen mit Stand in `PRAGMA fotos.user_version`.
+expo-sqlite legt beide Dateien unter `files/SQLite/` ab. Getrennt, weil `serializeSync()` nur
+`main` sichert: Die Datensicherung bleibt klein. Ein Foto trägt Zeit und Werte selbst, ohne
+Verweis auf `messpunkt`: Fremdschlüssel gelten nicht über Dateigrenzen, und `einspielen()` vergibt
+neue IDs. Das JPEG entsteht beim Aufheben neu über dieselbe Verkleinerung wie für die Erkennung.
+
 ### Export und Cloud
 
 - **SQLite:** `serializeSync()` von expo-sqlite, in den gewählten Ordner geschrieben.
@@ -416,6 +423,10 @@ beim App-Start ein, je Migration eine Transaktion. Nur anhängen, nie ändern.
 - **Android-Backup:** `allowBackup: true` in `app/app.json`, ausdrücklich gewählt (5.10.2026). Die
   Datenbank geht ins Google-Backup des Handys, sofern dort eingeschaltet; ab Android 9 mit
   Displaysperre Ende-zu-Ende-verschlüsselt. Ergänzt die Sicherung von Hand, ersetzt sie nicht.
+  **`fotos.db` ist ausgenommen:** Über 25 MB je App sichert Android gar nichts mehr, auch die
+  Messwerte nicht. Expo bietet nur `allowBackup`; die Backup-Regeln (`fullBackupContent` bis
+  Android 11, `dataExtractionRules` ab 12, nur Cloud) legt ein Config-Plugin in `app/app.config.ts`
+  an. Die Übertragung von Gerät zu Gerät nimmt die Fotos mit.
 - **Google Drive über das Share-Sheet:** Android bietet „In Drive speichern". Kein OAuth nötig.
 - **Ein Dialog für Gerät und Drive:** gibt es nur als Speichern-unter (`ACTION_CREATE_DOCUMENT`);
   expo-file-system 57 bietet nur die Ordnerwahl (`ACTION_OPEN_DOCUMENT_TREE`), in der Drive

@@ -1,7 +1,7 @@
 // Schema und Abfragen, unabhängig vom SQLite-Treiber: in der App expo-sqlite, in Tests node:sqlite.
 import { gruppieren, type Messpunkt, type Messung } from './messung';
 
-type Param = string | number | null;
+export type Param = string | number | null | Uint8Array;
 
 /** Die Teilmenge der synchronen API von expo-sqlite (SQLiteDatabase), die hier gebraucht wird. */
 export interface Sql {
@@ -30,14 +30,38 @@ export const MIGRATIONS = [
    CREATE UNIQUE INDEX messpunkt_eindeutig ON messpunkt (zeit, sys, dia, puls)`,
 ];
 
-export function migrate(db: Sql, upTo = MIGRATIONS.length) {
-  const { user_version } = db.getFirstSync<{ user_version: number }>('PRAGMA user_version')!;
+// Fotos zum Nachlernen in eigener Datei, angehängt als Schema fotos: Die Sicherung der Messwerte
+// bleibt klein. Werte je Foto selbst, ohne Verweis auf messpunkt: Fremdschlüssel gelten nicht über
+// Dateigrenzen, und einspielen() vergibt neue IDs.
+export const FOTO_MIGRATIONS = [
+  `CREATE TABLE fotos.foto (
+     id INTEGER PRIMARY KEY,
+     zeit TEXT NOT NULL,      -- Aufnahmezeitpunkt, ISO 8601, UTC
+     sys INTEGER,             -- bestätigte Werte; leer bei verworfenem Foto
+     dia INTEGER,
+     puls INTEGER,
+     jpeg BLOB NOT NULL       -- wie die Erkennung es sieht: lange Seite 1200 px
+   )`,
+];
+
+function migrieren(db: Sql, schema: string, migrations: string[], upTo: number) {
+  const { user_version } = db.getFirstSync<{ user_version: number }>(`PRAGMA ${schema}.user_version`)!;
   for (let v = user_version; v < upTo; v++) {
     db.withTransactionSync(() => {
-      db.execSync(MIGRATIONS[v]);
-      db.execSync(`PRAGMA user_version = ${v + 1}`);
+      db.execSync(migrations[v]);
+      db.execSync(`PRAGMA ${schema}.user_version = ${v + 1}`);
     });
   }
+}
+
+export const migrate = (db: Sql, upTo = MIGRATIONS.length) => migrieren(db, 'main', MIGRATIONS, upTo);
+/** Verlangt das angehängte Schema fotos. */
+export const migrateFotos = (db: Sql) => migrieren(db, 'fotos', FOTO_MIGRATIONS, FOTO_MIGRATIONS.length);
+
+export type Fotoeintrag = { zeit: string; sys: number | null; dia: number | null; puls: number | null; jpeg: Uint8Array };
+
+export function insertFoto(db: Sql, foto: Fotoeintrag) {
+  db.runSync('INSERT INTO fotos.foto (zeit, sys, dia, puls, jpeg) VALUES (?, ?, ?, ?, ?)', foto.zeit, foto.sys, foto.dia, foto.puls, foto.jpeg);
 }
 
 /** Legt nichts an, wenn derselbe Messpunkt schon existiert: ein Foto lässt sich mehrfach importieren. */
@@ -60,6 +84,10 @@ export function deleteMesspunkt(db: Sql, id: number) {
 
 export function zaehlen(db: Sql): number {
   return db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM messpunkt')!.n;
+}
+
+export function zaehlenFotos(db: Sql): number {
+  return db.getFirstSync<{ anzahl: number }>('SELECT COUNT(*) AS anzahl FROM fotos.foto')!.anzahl;
 }
 
 const gueltig = (p: Omit<Messpunkt, 'id'>) =>

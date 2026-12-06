@@ -189,7 +189,6 @@ function Main() {
         <Pressable onPress={() => setMenue(true)} accessibilityRole="button" accessibilityLabel="Menü" style={{ padding: 10, marginLeft: -10 }}>
           <Image source={require('./assets/menu.png')} style={{ width: 24, height: 24, tintColor: colors.text }} />
         </Pressable>
-        <Text style={{ fontSize: 24, fontWeight: '600', color: colors.text }}>Blutdruck</Text>
         <Kopf messungen={messungen} auswahl={auswahl} onAuswahl={waehleAuswahl} colors={colors} />
       </View>
       {sicherungFaellig && (

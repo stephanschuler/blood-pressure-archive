@@ -150,19 +150,21 @@ test('Messpunkt lange drücken, Rückfrage bestätigen: gelöscht', async () => 
   expect(db.listMessungen()).toEqual([]);
 });
 
-test('Umschalter Tageshälfte filtert die Liste und wird gespeichert; Messung klappt auf', async () => {
+test('Kachel Tageshälfte filtert, erneutes Tippen hebt den Filter auf, die Liste und wird gespeichert; Messung klappt auf', async () => {
   db.insertMesspunkt({ zeit: new Date(2026, 0, 1, 7).toISOString(), sys: 130, dia: 85, puls: 60 });
   db.insertMesspunkt({ zeit: new Date(2026, 0, 1, 19).toISOString(), sys: 140, dia: 90, puls: 70 });
   db.insertMesspunkt({ zeit: new Date(2026, 0, 1, 19, 2).toISOString(), sys: 144, dia: 92, puls: 72 });
   await render(<App />);
   expect(screen.getByLabelText('1 Messpunkt')).toBeOnTheScreen();
   expect(screen.getByLabelText('2 Messpunkte')).toBeOnTheScreen();
-  await fireEvent.press(screen.getByRole('button', { name: 'Tageshälfte: Beide' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Vormittag' }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Vormittag/ }));
   expect(screen.queryByLabelText('2 Messpunkte')).toBeNull();
   expect(db.getSetting('tageshaelfte')).toBe('vormittag');
-  await fireEvent.press(screen.getByRole('button', { name: 'Tageshälfte: Vormittag' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Nachmittag' }));
+  expect(screen.getByRole('button', { name: /^Vormittag/, selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: /^Vormittag/ }));
+  expect(screen.getByLabelText('2 Messpunkte')).toBeOnTheScreen();
+  expect(db.getSetting('tageshaelfte')).toBe('beide');
+  await fireEvent.press(screen.getByRole('button', { name: /^Nachmittag/ }));
   expect(screen.queryByLabelText('1 Messpunkt')).toBeNull();
   expect(screen.queryByLabelText(/^Messpunkt/)).toBeNull();
   await fireEvent.press(screen.getByLabelText('2 Messpunkte'));

@@ -2,11 +2,11 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import * as Haptics from 'expo-haptics';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Animated, Easing, Modal, PanResponder, Platform, Pressable, SectionList, StyleSheet, Text, View, useWindowDimensions, type ViewToken } from 'react-native';
+import { Animated, Easing, PanResponder, Platform, Pressable, SectionList, Text, View, useWindowDimensions, type ViewToken } from 'react-native';
 import Svg, { Circle, G, Line, Path, Polygon, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 
 import {
-  AUSWAHL, filtern, gliedern, TAGE, tagesbeginn, tageshaelfte, tagSuchen, zeitpunkt, zeitraum,
+  filtern, gliedern, TAGE, tagesbeginn, tageshaelfte, tagSuchen, zeitpunkt, zeitraum,
   type Abschnitt, type Auswahl, type Tag, type Tageshaelfte, type Werte, type Woche,
 } from './auswertung';
 import type { Messpunkt, Messung } from './messung';
@@ -192,71 +192,42 @@ function Trend({ wert, bezug, colors }: { wert: number; bezug?: number; colors: 
   return <Text style={{ fontSize: 11, lineHeight: ZEILE.pfeil, color: d > 2 ? colors.up : d < -2 ? colors.down : colors.sub }}>{d > 0 ? '▲' : d < 0 ? '▼' : '•'}{Math.abs(d)}</Text>;
 }
 
-/** Kennzahl und Auswahl der Tageshälfte; App.tsx setzt sie in die Titelzeile. */
+/** Mittel je Tageshälfte; Antippen filtert nach ihr, erneutes Antippen auf beide. App.tsx setzt es in die Titelzeile. */
 export function Kopf({ messungen, auswahl, onAuswahl, colors }: { messungen: Messung[]; auswahl: Auswahl; onAuswahl: (a: Auswahl) => void; colors: Colors }) {
-  const mittel = useMemo(() => zeitraum(filtern(messungen, auswahl), new Date()).mittel, [messungen, auswahl]);
   return (
-    <>
-      <View style={{ flex: 1, alignItems: 'center' }}>
-        <View>
-          <Text style={{ fontSize: 10, color: colors.sub }}>∅ {TAGE} Tage:</Text>
-          <Text style={{ fontSize: 16, fontWeight: '700', color: colors.text }}>
-            {mittel ? (
-              <>
-                <Text style={{ color: colors.sys }}>{mittel.sys}</Text>/<Text style={{ color: colors.dia }}>{mittel.dia}</Text>
-                <Text style={{ fontSize: 13, fontWeight: '400' }}>, </Text>
-                <Text style={{ fontSize: 11, fontWeight: '400', color: ROT }}>♥</Text>
-                <Text style={{ fontSize: 11.5, fontWeight: '400', color: colors.sub }}>{mittel.puls}</Text>
-              </>
-            ) : '–'}
-          </Text>
-        </View>
-      </View>
-      <View style={{ width: 1, height: 28, backgroundColor: colors.line, marginRight: 12 }} />
-      <AuswahlMenue auswahl={auswahl} onAuswahl={onAuswahl} colors={colors} />
-    </>
+    <View style={{ flex: 1, flexDirection: 'row', gap: 6 }}>
+      {(['vormittag', 'nachmittag'] as const).map((haelfte) => (
+        <Haelfte key={haelfte} messungen={messungen} haelfte={haelfte} an={auswahl === haelfte} onPress={() => onAuswahl(auswahl === haelfte ? 'beide' : haelfte)} colors={colors} />
+      ))}
+    </View>
   );
 }
 
-function AuswahlMenue({ auswahl, onAuswahl, colors }: { auswahl: Auswahl; onAuswahl: (a: Auswahl) => void; colors: Colors }) {
-  const knopf = useRef<View>(null);
-  const [offen, setOffen] = useState(false);
-  const [lage, setLage] = useState({ top: 0, right: 0 });
-  const { width } = useWindowDimensions();
-  const oeffnen = () => {
-    knopf.current?.measureInWindow((x, y, w, h) => setLage({ top: y + h + 4, right: width - x - w }));
-    setOffen(true);
-  };
+function Haelfte({ messungen, haelfte, an, onPress, colors }: { messungen: Messung[]; haelfte: Tageshaelfte; an: boolean; onPress: () => void; colors: Colors }) {
+  const mittel = useMemo(() => zeitraum(filtern(messungen, haelfte), new Date()).mittel, [messungen, haelfte]);
   return (
-    <>
-      <Pressable
-        ref={knopf}
-        onPress={oeffnen}
-        accessibilityRole="button"
-        accessibilityLabel={`Tageshälfte: ${LABEL[auswahl]}`}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: colors.chip, borderRadius: 8, paddingVertical: 5, paddingLeft: 8, paddingRight: 6 }}
-      >
-        <Tagesbogen haelfte={auswahl} colors={colors} groesse={18} />
-        <Text style={{ fontSize: 10, color: colors.sub }}>▾</Text>
-      </Pressable>
-      <Modal visible={offen} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setOffen(false)}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={() => setOffen(false)} accessibilityLabel="Auswahl schließen" />
-        <View style={{ position: 'absolute', ...lage, backgroundColor: colors.bg, borderRadius: 8, padding: 4, elevation: 8 }}>
-          {AUSWAHL.map((a) => (
-            <Pressable
-              key={a}
-              onPress={() => { setOffen(false); onAuswahl(a); }}
-              accessibilityRole="button"
-              accessibilityLabel={LABEL[a]}
-              accessibilityState={{ selected: a === auswahl }}
-              style={{ paddingVertical: 9, paddingHorizontal: 10, borderRadius: 6, backgroundColor: a === auswahl ? colors.chip : 'transparent' }}
-            >
-              <Tagesbogen haelfte={a} colors={colors} groesse={18} />
-            </Pressable>
-          ))}
-        </View>
-      </Modal>
-    </>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${LABEL[haelfte]}: ${mittel ? `∅ ${TAGE} Tage ${mittel.sys}/${mittel.dia}, Puls ${mittel.puls}` : 'keine Messung'}`}
+      accessibilityState={{ selected: an }}
+      style={{ flex: 1, alignItems: 'center', paddingVertical: 4, borderRadius: 8, borderWidth: 1, borderColor: an ? colors.text : colors.line, backgroundColor: an ? colors.chip : 'transparent' }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+        <Tagesbogen haelfte={haelfte} colors={colors} groesse={12} />
+        <Text style={{ fontSize: 10, color: colors.sub }}>{LABEL[haelfte]}</Text>
+      </View>
+      <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }}>
+        {mittel ? (
+          <>
+            <Text style={{ color: colors.sys }}>{mittel.sys}</Text>/<Text style={{ color: colors.dia }}>{mittel.dia}</Text>
+            <Text style={{ fontSize: 12, fontWeight: '400' }}>, </Text>
+            <Text style={{ fontSize: 10, fontWeight: '400', color: ROT }}>♥</Text>
+            <Text style={{ fontSize: 11, fontWeight: '400', color: colors.sub }}>{mittel.puls}</Text>
+          </>
+        ) : '–'}
+      </Text>
+    </Pressable>
   );
 }
 

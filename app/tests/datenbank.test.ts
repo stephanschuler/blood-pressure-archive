@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
-import { FOTO_MIGRATIONS, MIGRATIONS, deleteMesspunkt, listArchivdateien, messpunkteZu, einspielen, getAktivesNetz, getSetting, hasMesspunkt, insertFoto, insertMesspunkt, insertNetz, listMessungen, listNetze, migrate, migrateFotos, setAktivesNetz, setSetting, updateMesspunkt, zaehlen, zaehlenFotos, zaehlenNeueFotos, type Netzeintrag } from '../src/datenbank';
+import { FOTOS_SICHERN, FOTO_MIGRATIONS, MIGRATIONS, deleteMesspunkt, listArchivdateien, messpunkteZu, einspielen, getAktivesNetz, getSetting, hasMesspunkt, insertFoto, insertMesspunkt, insertNetz, listMessungen, listNetze, migrate, migrateFotos, setAktivesNetz, setSetting, updateMesspunkt, zaehlen, zaehlenFotos, zaehlenNeueFotos, type Netzeintrag } from '../src/datenbank';
 import { memoryDb } from './sqlite';
 
 const version = (db: ReturnType<typeof memoryDb>) => db.getFirstSync<{ user_version: number }>('PRAGMA user_version')!.user_version;
@@ -135,6 +139,27 @@ test('Fotos: eigenes Schema mit eigenem Migrationsstand, Bytes unverändert, nic
   assert.equal(zaehlenFotos(db), 2);
   assert.deepEqual(new Uint8Array(fotos[0].jpeg), jpeg);
   assert.equal(db.getFirstSync("SELECT 1 FROM main.sqlite_master WHERE name = 'foto'"), null);
+});
+
+test('Fotodatei sichern: eigene Verbindung, eigenständige Datei mit Fotos und Migrationsstand, Ziel darf nicht existieren', (context) => {
+  const ordner = mkdtempSync(join(tmpdir(), 'fotos-'));
+  context.after(() => rmSync(ordner, { recursive: true }));
+  const db = memoryDb(join(ordner, 'fotos.db'));
+  migrate(db);
+  migrateFotos(db);
+  const jpeg = new Uint8Array([0xff, 0xd8, 7, 0xff, 0xd9]);
+  insertFoto(db, { zeit: '2026-01-01T07:00:00.000Z', sys: 130, dia: 85, puls: 60, jpeg });
+  insertFoto(db, { zeit: '2026-01-01T07:05:00.000Z', sys: null, dia: null, puls: null, jpeg, datei: 'a.jpg' });
+  const fotodatei = new DatabaseSync(join(ordner, 'fotos.db'));
+  context.after(() => fotodatei.close());
+  const pfad = join(ordner, 'kopie.db');
+  fotodatei.prepare(FOTOS_SICHERN).run(pfad);
+  const kopie = new DatabaseSync(pfad, { readOnly: true });
+  assert.equal((kopie.prepare('SELECT COUNT(*) AS anzahl FROM foto').get() as { anzahl: number }).anzahl, 2);
+  assert.equal((kopie.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, FOTO_MIGRATIONS.length);
+  assert.equal(kopie.prepare("SELECT 1 FROM sqlite_master WHERE name = 'messpunkt'").get(), undefined);
+  kopie.close();
+  assert.throws(() => fotodatei.prepare(FOTOS_SICHERN).run(pfad), /output file already exists/);
 });
 
 test('Archivfotos: Dateiname eindeutig, Fotos ohne Dateinamen beliebig viele', () => {

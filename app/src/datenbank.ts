@@ -84,6 +84,9 @@ export function insertFoto(db: Sql, foto: Fotoeintrag) {
     foto.zeit, foto.sys, foto.dia, foto.puls, foto.jpeg, foto.datei ?? null);
 }
 
+/** Auf einer Verbindung zu fotos.db: stimmige Kopie; Parameter ist der Zielpfad, eine vorhandene Datei lässt VACUUM scheitern. */
+export const FOTOS_SICHERN = 'VACUUM INTO ?';
+
 /** Dateinamen der hochgeladenen Archivfotos. */
 export function listArchivdateien(db: Sql): string[] {
   return db.getAllSync<{ datei: string }>('SELECT datei FROM fotos.foto WHERE datei IS NOT NULL').map((zeile) => zeile.datei);

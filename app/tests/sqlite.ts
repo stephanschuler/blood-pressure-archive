@@ -4,10 +4,10 @@ import { DatabaseSync } from 'node:sqlite';
 
 import type { Param, Sql } from '../src/datenbank';
 
-/** Mit angehängtem Schema fotos wie in der App. */
-export function memoryDb(): Sql {
+/** Mit angehängtem Schema fotos wie in der App; fotos: Pfad der Fotodatei. */
+export function memoryDb(fotos = ':memory:'): Sql {
   const d = new DatabaseSync(':memory:');
-  d.exec("ATTACH DATABASE ':memory:' AS fotos");
+  d.prepare('ATTACH DATABASE ? AS fotos').run(fotos);
   return {
     execSync: (s) => { d.exec(s); },
     runSync: (s, ...p) => d.prepare(s).run(...p),

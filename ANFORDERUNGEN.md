@@ -76,6 +76,8 @@ Messung. Jeder Messpunkt besteht aus:
   „Lernen“ die Zahl der neuen Fotos.
 - **Archivfotos hochladen:** Die Seite lädt einen Ordner mit Fotos samt den Erfassungstabellen
   aufs Handy; Werte aus den Tabellen gehen vor, sonst ein Messpunkt derselben Aufnahmezeit. Die
+  Fotos werden kopiert, die Daten am Mac bleiben.
+- **Foto-Datenbank herunterladen:** als Sicherung und um die Fotos des Handys am Mac auszuwerten.
 
 ### Datenschutz
 

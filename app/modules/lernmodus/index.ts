@@ -6,8 +6,8 @@ export type Zustand = { adresse: string | null };
 /** Header-Namen klein geschrieben; `datei` ist der Körper als `file://`-URI, gelöscht nach der Antwort. */
 export type Anfrage = { id: string; method: string; path: string; query: string | null; headers: Record<string, string>; datei: string | null };
 
-/** `json` als Text, sonst `datei` als `file://`-URI; beides fehlt: leerer Körper. */
-export type Antwort = { status: number; json?: string; datei?: string };
+/** `json` als Text, sonst `datei` als `file://`-URI, bei `temporaer` danach gelöscht; beides fehlt: leerer Körper. */
+export type Antwort = { status: number; json?: string; datei?: string; temporaer?: boolean };
 
 /** Code, den der Browser zeigt; `null`: Kopplung beendet (beantwortet, Zeitlimit 60 s, Modus aus). */
 export type Kopplung = { code: string | null };

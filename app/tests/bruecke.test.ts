@@ -8,6 +8,7 @@ const ROUTEN: Route[] = [
   { method: 'GET', path: /\/netze\/(\w+)/, handle: (_, [, art]) => ({ status: 200, json: { art } }) },
   { method: 'PUT', path: /\/echo/, handle: ({ datei }) => ({ status: 201, datei: datei! }) },
   { method: 'GET', path: /\/leer/, handle: () => ({ status: 204 }) },
+  { method: 'GET', path: /\/kopie/, handle: () => ({ status: 200, datei: 'file:///cache/kopie.db', temporaer: true }) },
   { method: 'GET', path: /\/kaputt/, handle: () => { throw new Error('boom'); } },
 ];
 
@@ -15,9 +16,10 @@ test('JSON wird serialisiert, Gruppen kommen als Treffer', async () => {
   assert.deepEqual(await beantworten(ROUTEN, anfrage('GET', '/netze/leser')), { status: 200, json: '{"art":"leser"}' });
 });
 
-test('Datei geht als URI durch, leere Antwort ohne Körper', async () => {
+test('Datei geht als URI durch, temporär nur wenn verlangt, leere Antwort ohne Körper', async () => {
   assert.deepEqual(await beantworten(ROUTEN, anfrage('PUT', '/echo')), { status: 201, datei: 'file:///cache/anfrage.tmp' });
   assert.deepEqual(await beantworten(ROUTEN, anfrage('GET', '/leer')), { status: 204 });
+  assert.deepEqual(await beantworten(ROUTEN, anfrage('GET', '/kopie')), { status: 200, datei: 'file:///cache/kopie.db', temporaer: true });
 });
 
 test('der Pfad muss ganz passen; falsche Methode ist 405', async () => {

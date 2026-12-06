@@ -523,6 +523,7 @@ außer Seitendateien und Kopplung, noch vor dem Lesen des Körpers: ohne Sitzung
 | `GET /info`                               | Version der App                                              |
 | `GET /fotos/index`                        | JSON je Foto: `id`, Zeit, Werte, Größe                       |
 | `GET /fotos/batch?ab=<id>`                | Fotos ab `id` bis 16 MiB als `multipart/form-data`           |
+| `GET /fotos.db`                           | ganze Foto-Datenbank (`VACUUM INTO`), etwa 375 MB            |
 | `GET /archiv`, `PUT /archiv`              | Dateinamen der hochgeladenen Archivfotos; ein Archivfoto     |
 | `GET /netze/leser`, `GET /netze/leser/aktiv` | Netze ohne Gewichte; Gewichte des aktiven                 |
 | `PUT /netze/leser`                        | neues Netz samt Kennzahlen vorschlagen                       |
@@ -542,6 +543,9 @@ außer Seitendateien und Kopplung, noch vor dem Lesen des Körpers: ohne Sitzung
   je Foto mit; das Handy bekommt keinen CSV-Parser. Es liest die EXIF-Zeit, verkleinert wie bei der
   Aufnahme und nimmt sonst einen Messpunkt derselben Zeit. Gemessen 0,37 s je Foto, das ganze
   Archiv etwa 9 min.
+- **Foto-Datenbank herunterladen:** Sicherung und Quelle, um die Fotos des Handys am Mac nach
+  `daten/nachlernen/` zu holen.
+
 ### Netze
 
 - **Tabelle `netz` in der Hauptdatenbank:** Art, Trainingszeit, höchste verwendete `foto.id`,

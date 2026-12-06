@@ -1,4 +1,4 @@
-import { defaultDatabaseDirectory, deserializeDatabaseSync, openDatabaseSync } from 'expo-sqlite';
+import { defaultDatabaseDirectory, deserializeDatabaseSync, openDatabaseAsync, openDatabaseSync } from 'expo-sqlite';
 import { useSyncExternalStore } from 'react';
 
 import * as d from './datenbank';
@@ -9,6 +9,8 @@ export type { Messung } from './messung';
 
 const db = openDatabaseSync('blutdruck.db');
 db.execSync(`ATTACH DATABASE '${defaultDatabaseDirectory}/fotos.db' AS fotos`);
+// Schreibt db in fotos, während sichernFotos() liest: warten statt SQLITE_BUSY.
+db.execSync('PRAGMA busy_timeout = 30000');
 
 // Zähler für Fotos und Netze: Fotos kommen auch ohne Render von Main an, etwa als Archivfotos.
 let stand = 0;
@@ -42,6 +44,18 @@ export const listNetze = (art: NetzArt) => d.listNetze(db, art);
 export const getAktivesNetz = (art: NetzArt) => d.getAktivesNetz(db, art);
 export const setAktivesNetz = (art: NetzArt, id: number | null) => { d.setAktivesNetz(db, art, id); geaendert(); };
 export const sichern = () => db.serializeSync();
+
+// Eigene Verbindung: Für ~340 MB bei 1.500 Fotos hielte VACUUM sonst die Verbindung db und mit ihr jeden
+// synchronen Aufruf an.
+export async function sichernFotos(pfad: string) {
+  const fotos = await openDatabaseAsync('fotos.db');
+  try {
+    await fotos.execAsync('PRAGMA busy_timeout = 30000');
+    await fotos.runAsync(d.FOTOS_SICHERN, pfad);
+  } finally {
+    await fotos.closeAsync();
+  }
+}
 
 /** Siehe einspielen() in datenbank.ts; die Sicherung liegt dabei nur im Speicher. */
 export function einspielen(bytes: Uint8Array) {

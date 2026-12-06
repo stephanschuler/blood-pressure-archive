@@ -5,7 +5,7 @@ import Lernmodus from '../modules/lernmodus';
 import { KOPFZEILE as FOTO_KOPFZEILE, parseBegleitdaten, werteWaehlen, type Begleitdaten } from './archiv';
 import { beantworten, type Ergebnis, type Route } from './bruecke';
 import type { NetzArt } from './datenbank';
-import { getAktivesNetz, insertFoto, listArchivdateien, listNetze, messpunkteZu } from './db';
+import { getAktivesNetz, insertFoto, listArchivdateien, listNetze, messpunkteZu, sichernFotos } from './db';
 import { exifTime } from './exif';
 import { jpeg } from './foto';
 import { KOPFZEILE, regelVerletzt, vorschlag, type Vorschlag } from './netze';
@@ -21,6 +21,7 @@ const ROUTEN: Route[] = [
   { method: 'PUT', path: /\/netze\/(leser)/, handle: ({ datei, headers }, [, art]) => empfangen(art as NetzArt, datei, headers[KOPFZEILE]) },
   { method: 'GET', path: /\/archiv/, handle: () => ({ status: 200, json: listArchivdateien() }) },
   { method: 'PUT', path: /\/archiv/, handle: ({ datei, headers }) => archivfoto(datei, headers[FOTO_KOPFZEILE]) },
+  { method: 'GET', path: /\/fotos\.db/, handle: fotodatei },
 ];
 
 /** Einmal beim Start: Der Server fragt auch, während die Seitenleiste zu ist. */
@@ -38,6 +39,19 @@ function aktiveGewichte(art: NetzArt): Ergebnis {
     datei.write(netz.gewichte);
   }
   return { status: 200, datei: datei.uri };
+}
+
+/** Sicherung der Fotodatei; die Bytes laufen nicht durch JS. Je Abruf eine eigene Kopie, Kotlin löscht sie nach dem Senden. */
+async function fotodatei(): Promise<Ergebnis> {
+  const datei = new File(Paths.cache, `fotos-${Date.now()}.db`);
+  try {
+    // VACUUM INTO will einen Pfad, keine URI.
+    await sichernFotos(decodeURI(datei.uri.replace(/^file:\/\//, '')));
+  } catch (error) {
+    if (datei.exists) datei.delete();
+    throw error;
+  }
+  return { status: 200, datei: datei.uri, temporaer: true };
 }
 
 /** Übernommen wird erst auf Tipp im Modal; die Antwort sagt nur, ob die Regel es dort zulässt. */

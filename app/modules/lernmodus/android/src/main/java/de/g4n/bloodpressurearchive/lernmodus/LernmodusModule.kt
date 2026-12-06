@@ -44,11 +44,12 @@ private val EXIF_ZEIT = listOf(
 
 private val STAPEL_AB = Regex("""ab=(\d{1,18})""")
 
-/** Was JS auf `onAnfrage` meldet: `json` schon als Text, `datei` als `file://`-URI. */
+/** Was JS auf `onAnfrage` meldet: `json` schon als Text, `datei` als `file://`-URI, bei `temporaer` nach dem Senden gelöscht. */
 class Antwort : Record {
   @Field val status: Int = 500
   @Field val json: String? = null
   @Field val datei: String? = null
+  @Field val temporaer: Boolean = false
 }
 
 class LernmodusModule : Module() {
@@ -170,7 +171,11 @@ class LernmodusModule : Module() {
       antwort.datei?.let { uri ->
         // Geöffnet vor dem Löschen im finally: Antwortet JS mit dem Körper selbst, bleibt er so lesbar.
         val datei = File(checkNotNull(Uri.parse(uri).path) { "Invalid file URI $uri" })
-        return HttpResponse(antwort.status, "application/octet-stream", datei.inputStream(), datei.length())
+        val laenge = datei.length()
+        val inhalt = datei.inputStream()
+        // Der offene Strom liest weiter, bis NanoHTTPD ihn schließt; der Platz wird erst dann frei.
+        if (antwort.temporaer) datei.delete()
+        return HttpResponse(antwort.status, "application/octet-stream", inhalt, laenge)
       }
       return HttpResponse(antwort.status, "application/json; charset=utf-8", antwort.json ?: "")
     } finally {

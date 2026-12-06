@@ -114,6 +114,41 @@ function fotos() {
     stand.textContent = '';
     knopf.disabled = false;
   };
+  sichern();
+}
+
+// Kein <a download>: Chromes Download-Weg übernimmt die weggeklickte Zertifikatswarnung nicht und
+// bricht mit „Netzwerkfehler“ ab; fetch() aus der Seite trägt.
+function sichern() {
+  const knopf = document.getElementById('sichern') as HTMLButtonElement;
+  const stand = document.getElementById('sicherungsstand')!;
+  knopf.onclick = async () => {
+    let ziel: FileSystemFileHandle;
+    try {
+      // Vor dem ersten await: der Dialog braucht den Klick als Nutzergeste.
+      ziel = await (window as any).showSaveFilePicker({ suggestedName: 'fotos.db' });
+    } catch {
+      return; // Dialog abgebrochen
+    }
+    knopf.disabled = true;
+    await pruefen('fotos', 'Foto-Datenbank', async () => {
+      stand.textContent = 'Handy legt die Kopie an …';
+      const response = await fetch('/fotos.db');
+      if (!response.ok || !response.body) return [false, `HTTP ${response.status}`];
+      const gesamt = Number(response.headers.get('content-length'));
+      let receivedBytes = 0;
+      const zaehlen = new TransformStream<Uint8Array, Uint8Array>({
+        transform(teil, controller) {
+          stand.textContent = `${((receivedBytes += teil.length) / 1e6).toFixed(0)} von ${(gesamt / 1e6).toFixed(0)} MB`;
+          controller.enqueue(teil);
+        },
+      });
+      await response.body.pipeThrough(zaehlen).pipeTo(await ziel.createWritable());
+      return [receivedBytes === gesamt, `${(receivedBytes / 1e6).toFixed(1)} MB gespeichert als ${ziel.name}`];
+    });
+    stand.textContent = '';
+    knopf.disabled = false;
+  };
 }
 
 function netze() {

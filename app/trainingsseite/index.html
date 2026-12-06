@@ -42,7 +42,7 @@
   label.feld { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; background: var(--feld); display: inline-flex; align-items: center; gap: 10px; min-width: 300px; color: var(--sub); cursor: pointer; }
   label.feld b { color: var(--text); font-weight: 500; }
   label.feld input { display: none; }
-  input[type=number] { width: 70px; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--feld); color: var(--text); }
+  input[type=number], select { width: 70px; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--feld); color: var(--text); }
   ul.stand { list-style: none; padding: 0; margin: 6px 0; }
   ul.stand li { margin: 2px 0; } .ok { color: var(--down); } .fehler { color: var(--up); }
   .wahl { border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin: 4px 0; max-width: 480px; }
@@ -125,8 +125,8 @@ IMG_0002.jpg,,,,True</pre></div></div>
 <section data-seite="training" hidden>
   <h1>Training</h1>
   <div class="abschnitt"><div><h3>Neues Netz</h3>
-    <div class="zeile"><button class="knopf" id="trainieren">Trainieren</button> <span id="trainingsstand"></span></div></div>
-    <p class="hilfe">Rechnet den Ziffernleser neu aus allen Fotos mit Werten. Ein Fünftel der Fotos – ausgewählt über die Aufnahmezeit, bei jedem Training dieselben – lernt das Netz nie: an ihnen misst die Seite klassisches Lesen, aktives und neues Netz. Dauert rund 30 min; das Fenster sichtbar lassen, im Hintergrund drosselt Chrome.</p></div>
+    <div class="zeile"><button class="knopf" id="trainieren">Trainieren</button> <label>Rechnen auf: <select id="weg"><option value="gpu" disabled>GPU</option><option value="cpu" selected>CPU</option></select></label> <span id="trainingsstand"></span></div></div>
+    <p class="hilfe">Rechnet den Ziffernleser neu aus allen Fotos mit Werten. Ein Fünftel der Fotos – ausgewählt über die Aufnahmezeit, bei jedem Training dieselben – lernt das Netz nie: an ihnen misst die Seite klassisches Lesen, aktives und neues Netz. Auf der CPU dauert das rund 30 min, auf der GPU einen Bruchteil davon; das Fenster sichtbar lassen, im Hintergrund drosselt Chrome.</p></div>
   <div class="abschnitt"><div><h3>Ergebnis am Testsatz</h3>
     <div id="ergebnis"><p>Noch kein Training in dieser Sitzung.</p></div>
     <div class="zeile"><button class="knopf" id="senden" disabled>An das Handy senden</button></div>

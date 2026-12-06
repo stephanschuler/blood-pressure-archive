@@ -10,7 +10,7 @@ SEED    ?= 0
 LAN_IP  ?= $(shell ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null)
 export LAN_IP
 
-.PHONY: help images install icons signatur apk serve-apk lan-ip typecheck test test-kotlin test-archiv klein hermes training
+.PHONY: help images install icons signatur apk serve-apk lan-ip typecheck test test-kotlin test-archiv klein hermes training gpu-abgleich
 
 help: ## Befehle anzeigen
 	@awk -F':.*## ' '/^[a-z-]+:.*## / { printf "  make %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -49,6 +49,11 @@ test: typecheck test-kotlin ## Unit- und Oberflächentests (künstliche Daten, o
 
 test-kotlin: ## Kotlin des Lern-Modus ohne Android testen (JUnit)
 	$(COMPOSE) run --rm kotlin gradle test --no-daemon --quiet --project-cache-dir /tmp/gradle
+
+gpu-abgleich: ## GPU-Training gegen den CPU-Weg in Chrome am Mac: http://localhost:8100/abgleich.html, Ende mit Ctrl+C
+	$(COMPOSE) run --rm -p 127.0.0.1:8100:8100 node sh -c 'mkdir -p /tmp/abgleich && cp trainingsseite/abgleich.html /tmp/abgleich/ \
+	  && npx --no esbuild trainingsseite/abgleich.ts --bundle --format=iife --target=chrome120 --loader:.wgsl=text --log-level=warning --outfile=/tmp/abgleich/abgleich.js \
+	  && npx --yes http-server /tmp/abgleich -p 8100 -c-1'
 
 klein: ## Fotos aus daten/ verkleinert ablegen, Eingabe für test-archiv
 	$(OCR) python export_klein.py

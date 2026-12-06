@@ -16,7 +16,7 @@ seite=modules/lernmodus/android/src/main/assets/trainingsseite
 mkdir -p $seite
 cp trainingsseite/index.html $seite/
 for js in seite worker; do
-  npx --no esbuild trainingsseite/$js.ts --bundle --format=iife --target=chrome120 --log-level=warning --outfile=$seite/$js.js
+  npx --no esbuild trainingsseite/$js.ts --bundle --format=iife --target=chrome120 --loader:.wgsl=text --log-level=warning --outfile=$seite/$js.js
 done
 npx expo prebuild --platform android --no-install --clean
 cd android

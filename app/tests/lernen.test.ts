@@ -65,3 +65,27 @@ test('trainieren: Fotos ohne Werte fallen heraus, Testsatz nie gelernt, Kennzahl
   assert.equal(kennzahlen.aktiv?.id, 7);
   assert.equal(toBytes(ergebnis.netz).length, 489_520);
 });
+
+test('trainieren mit gpu: trainiert dort mit den Feldern der Lernfotos, Helfer bereiten nur vor', async () => {
+  const index: Foto[] = Array.from({ length: 10 }, (_, i) => ({ id: i + 1, zeit: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(), sys: 120, dia: 80, puls: 60, size: 1 }));
+  const klassisch: Reading = { values: [120, 80, 60], uncertain: [false, false, false] };
+  const helfer: Helfer = {
+    vorbereiten: async () => ({ klassisch, zellen: [new Uint8Array(8 * PATCH), null] }),
+    laden: async () => assert.fail('laden'),
+    rechne: async () => assert.fail('rechne'),
+  };
+  const aufrufe: { felder: number; seed: number; epochs: number }[] = [], verlauf: string[] = [];
+  const ergebnis = await trainieren({
+    index, lesen: async () => new Blob(), helfer: [helfer], aktiv: null, seed: 9, epochs: 2, fortschritt: (text) => verlauf.push(text),
+    gpu: async (patches, targets, seed, { epochs, onEpoch }) => {
+      assert.equal(patches.length, targets.length * PATCH);
+      aufrufe.push({ felder: targets.length, seed, epochs });
+      onEpoch(0, 1.5);
+      return createModel(random(seed));
+    },
+  });
+  assert.deepEqual(aufrufe, [{ felder: 8 * ergebnis.lernfotos, seed: 9, epochs: 2 }]);
+  assert.ok(verlauf.some((text) => text.startsWith('Epoche 1 von 2, Verlust 1.500')));
+  assert.equal(ergebnis.felder, 8 * ergebnis.lernfotos);
+  assert.ok(ergebnis.milliseconds.training >= 0);
+});

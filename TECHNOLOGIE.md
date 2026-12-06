@@ -15,7 +15,7 @@ Stand: Dezember 2026. Anforderungen: [ANFORDERUNGEN.md](ANFORDERUNGEN.md).
 | Export             | CSV und XLSX von Hand (`fflate` zippt), PDF per `expo-print`, SQLite per `serializeSync()` |
 | Teilen / Drive     | System-Share-Sheet (`expo-sharing`); direkte Drive-API erst bei Bedarf |
 | Texterkennung      | on-device, eigene Segment-Erkennung, ohne trainiertes Modell; **kein** Online-Dienst, **keine** generische OCR |
-| Lern-Modus         | HTTPS-Server im eigenen Kotlin-Modul (NanoHTTPD, tauschbar), Training in Chrome am Mac |
+| Lern-Modus         | HTTPS-Server im eigenen Kotlin-Modul (NanoHTTPD, tauschbar), Training in Chrome am Mac auf WebGPU, sonst mit Workern |
 
 ## Framework
 
@@ -244,8 +244,38 @@ Graustufenausschnitt aus dem Raster von Stufe 1.
 - **Training auf mehrere Worker geteilt:** Jeder Stapel (128) geht in Teilen an die Worker, der
   Hauptlauf mittelt die Gradienten. BatchNorm rechnet je Worker mit eigener Statistik, ohne
   Abgleich; das bleibt in der Seed-Streuung (Tabelle). Node: ein Thread 57,5 min für 40 Epochen,
-  8 Worker 9–10 min. Chrome am Mac, echter Bestand (1.218 Lernfotos, 19.400 Ziffernfelder):
-  33 min. WebGPU war damit nicht nötig.
+  8 Worker 9–10 min. Chrome am Mac, echter Bestand (1.218 Lernfotos, 19.432 Ziffernfelder), Tab
+  vorn: Training 21,3 min (210 ms je Schritt × 6.080 Schritte), samt Vorbereiten und Messen
+  23,2 min. Bleibt Rückfall ohne WebGPU; `make training` in Node rechnet nur so.
+- **Training auf der GPU:** Bietet Chrome WebGPU, rechnet die Trainingsseite den ganzen Schritt
+  mit eigenen WGSL-Kerneln (`app/trainingsseite/gpu.ts` und `*.wgsl` daneben): Faltungen,
+  BatchNorm, ReLU+MaxPool, Dropout, fc, Softmax-Kreuzentropie, Adam — 32 Dispatches je Schritt,
+  ohne Abhängigkeit. Umschalter „Rechnen auf: GPU / CPU“, GPU vorgewählt, sobald ein Adapter da
+  ist. Fällt die GPU aus, endet das Training mit Fehlerzeile; kein stiller Rückfall auf die CPU.
+  - **Lernrechnung wie der CPU-Weg:** BatchNorm je Gruppe wie je Worker (8 Gruppen zu 16 Feldern),
+    Zufall (Verzerrung, Dropout-Maske) auf der CPU aus denselben Seeds (`stapel.ts`), Layout und
+    Gewichte wie `createModel()`; `toNetz()` und `ziffernleser.ts` bleiben. Nicht bitgleich: ein
+    Schritt weicht vom CPU-Weg in Float64 um höchstens 2,1·10⁻⁶ ab (relativ), so viel wie dessen
+    eigene Float32-Rundung. `make gpu-abgleich` wiederholt den Abgleich in Chrome.
+  - **Zeit:** 9,2 ms je Schritt (synthetische Felder in Bestandsgröße, Chrome, Apple M2 Pro),
+    0,9 min für 40 Epochen statt 21,3 — Faktor ~23. Die Faltungen sind 83 % davon. Verzerrung und
+    Dropout-Maske (~7,5 ms je Stapel, ein Thread) laufen, während die GPU den Vorschritt rechnet;
+    den Verlust liest die Seite einmal je Epoche. Verborgen wird der Schritt nur um ~7 % langsamer.
+    Am echten Bestand zwei Läufe je 2,7–2,8 min gesamt: Vorbereiten 1,0, Training 0,9, Messen 0,8.
+  - **Lerngüte gleich:** Testsatz 292 Fotos, gelesen / still falsch: GPU-Netze 286 / 2 und 283 / 2,
+    CPU-Netze 283–284 / 3.
+- **Verworfen für das Training** (Spike Dezember 2026; Zeiten je Schritt, meist geschätzt, gegen
+  210 ms):
+
+| Weg                                              | ms je Schritt     | Grund                                         |
+|--------------------------------------------------|-------------------|-----------------------------------------------|
+| nur Faltungen auf der GPU, Rest im Seiten-Thread | ~104              | knapp Faktor 2; verborgen ~133 ms             |
+| nur Faltungen auf der GPU, Rest auf 8 Workern    | 35–45             | zerlegt `teilschritt()` in Phasen je Schicht, die der Vollumbau überflüssig macht |
+| TensorFlow.js                                    | 122 (gemessen)    | Faktor 1,65; 145 KB gzip; BatchNorm über den ganzen Stapel; Netz zweimal definiert (NHWC/NCHW) |
+| TensorFlow.js mit eigenem Kernel für die Gewichtsgradienten | ~37    | Abhängigkeit, BatchNorm und doppeltes Netz wie oben; `registerKernel` unerprobt |
+| 12 statt 8 Worker                                | ~160              | die übrigen 4 sind Effizienzkerne             |
+| WebAssembly-SIMD                                 | unbelegt          | höchstens ~3×; neue Toolchain im Container    |
+
 - **Chrome stuft einen verborgenen Tab herab:** Worker laufen auf Effizienzkernen, Timer werden
   gedrosselt, die Restzeit steigt. Die Trainingsseite im sichtbaren Fenster laufen lassen.
 - **Verworfen: Training auf dem Handy.** Hermes rechnet ohne JIT; gemessen 170 ms je Ausschnitt

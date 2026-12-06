@@ -3,7 +3,7 @@ import { decodeJpeg } from '../src/erkennung/image';
 import { displays, readCells, readDisplays, type Reading } from '../src/erkennung/messwerte';
 import { PATCH, cells, labels, type Netz } from '../src/erkennung/ziffernleser';
 import type { Begleitdaten, Kennzahlen, Zaehlung } from '../src/netze';
-import { toNetz, train, type Auftrag, type Rechner } from '../training/training';
+import { toNetz, train, type Auftrag, type Model, type Rechner } from '../training/training';
 import type { Foto } from './fotos';
 
 /** Je Foto: klassisch gelesen wie in der App, Ziffernfelder je Weg (Taste, Ränder), null ohne Display. */
@@ -61,8 +61,10 @@ export type Ergebnis = {
  * klassisch, das aktive und das neue Netz. `bis`: höchste `id` im Index, auch Fotos ohne Werte — sonst zählte
  * das Handy sie bis zum nächsten neueren Foto als neu.
  */
-export async function trainieren({ index, lesen, helfer, aktiv, seed, epochs = 40, fortschritt = () => {} }: {
+export async function trainieren({ index, lesen, helfer, gpu, aktiv, seed, epochs = 40, fortschritt = () => {} }: {
   index: Foto[]; lesen: (id: number) => Promise<Blob>; helfer: Helfer[]; aktiv: { id: number; netz: Netz } | null;
+  /** Trainiert statt der Helfer, Vertrag wie train(); die Helfer bereiten dann nur die Fotos vor. */
+  gpu?: (patches: Uint8Array, targets: Uint8Array, seed: number, options: { epochs: number; onEpoch: (epoch: number, loss: number) => void }) => Promise<Model>;
   seed: number; epochs?: number; fortschritt?: (text: string) => void;
 }): Promise<Ergebnis> {
   const startVorbereiten = Date.now();
@@ -83,15 +85,15 @@ export async function trainieren({ index, lesen, helfer, aktiv, seed, epochs = 4
   const patches = new Uint8Array(new SharedArrayBuffer(wege.length * 8 * PATCH));
   const targets = new Uint8Array(new SharedArrayBuffer(wege.length * 8));
   wege.forEach(([wegZellen, ziele], i) => (patches.set(wegZellen, i * 8 * PATCH), targets.set(ziele, i * 8)));
-  await Promise.all(helfer.map((worker) => worker.laden(patches, targets)));
+  if (!gpu) await Promise.all(helfer.map((worker) => worker.laden(patches, targets)));
   const start = Date.now(), startTraining = start;
-  const model = await train(patches, targets, seed, {
-    epochs, rechner: helfer.map((worker) => worker.rechne),
-    onEpoch: (epoch, loss) => {
-      const minuten = (Date.now() - start) / 60000;
-      fortschritt(`Epoche ${epoch + 1} von ${epochs}, Verlust ${loss.toFixed(3)}, noch etwa ${Math.round((minuten / (epoch + 1)) * (epochs - epoch - 1))} min`);
-    },
-  });
+  const onEpoch = (epoch: number, loss: number) => {
+    const minuten = (Date.now() - start) / 60000;
+    fortschritt(`Epoche ${epoch + 1} von ${epochs}, Verlust ${loss.toFixed(3)}, noch etwa ${Math.round((minuten / (epoch + 1)) * (epochs - epoch - 1))} min`);
+  };
+  const model = await (gpu
+    ? gpu(patches, targets, seed, { epochs, onEpoch })
+    : train(patches, targets, seed, { epochs, rechner: helfer.map((worker) => worker.rechne), onEpoch }));
   const netz = toNetz(model);
   const startMessen = Date.now();
 

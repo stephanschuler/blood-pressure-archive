@@ -4,6 +4,7 @@ import type { Netz } from '../src/datenbank';
 import { fromBytes, toBytes } from '../src/erkennung/ziffernleser';
 import { zaehlungText, type Kennzahlen, type Zaehlung } from '../src/netze';
 import { abgleichen, abrufen, opfs, type Foto } from './fotos';
+import { geraet, trainGpu } from './gpu';
 import { kopplungscode } from './kopplung';
 import { trainieren, type Ergebnis, type Helfer, type Nachricht } from './lernen';
 import { holen, senden, testBegleitdaten } from './netze';
@@ -269,7 +270,11 @@ function training() {
   const knopf = element<HTMLButtonElement>('trainieren');
   const sendeknopf = element<HTMLButtonElement>('senden');
   const anzeige = element('trainingsstand');
+  const weg = element<HTMLSelectElement>('weg');
   let ergebnis: Ergebnis | null = null;
+  navigator.gpu?.requestAdapter().catch(() => null).then((adapter) => {
+    if (adapter) [weg.options[0].disabled, weg.value] = [false, 'gpu'];
+  });
   knopf.onclick = async () => {
     knopf.disabled = sendeknopf.disabled = true;
     const start = performance.now();
@@ -282,22 +287,27 @@ function training() {
       const { index } = await abgleichen(fetch, ablage, (geladen, gesamt) => (anzeige.textContent = `Fotos: ${geladen} von ${gesamt} geladen`));
       const abgleich = performance.now() - start;
       const { aktiv } = await holen(fetch, 'leser');
+      const gpu = weg.value === 'gpu';
+      const device = gpu ? await geraet() : null;
+      if (gpu && !device) return [false, 'keine GPU über WebGPU; auf CPU umschalten'];
       // ponytail: 8 Worker wie gemessen (tools/training.ts … 8); mehr erst nach eigener Messung der BatchNorm je Worker
       const pool = Array.from({ length: Math.min(8, navigator.hardwareConcurrency || 4) }, helfer);
       try {
         ergebnis = await trainieren({
           index, lesen: ablage.lesen, helfer: pool, seed: (Math.random() * 2 ** 32) >>> 0,
+          gpu: device ? (patches, targets, seed, options) => trainGpu(device, patches, targets, seed, options) : undefined,
           aktiv: aktiv && { id: aktiv.netz.id, netz: fromBytes(aktiv.gewichte) }, fortschritt: (text) => (anzeige.textContent = text),
         });
       } finally {
         pool.forEach((worker) => worker.beenden());
+        device?.destroy();
       }
       ergebnisTabelle(ergebnis.begleit.kennzahlen);
       if (document.hidden) verborgen += performance.now() - seit;
       const minuten = (milliseconds: number) => (milliseconds / 60000).toFixed(1).replace('.', ',');
       const { vorbereiten, training, messen } = ergebnis.milliseconds;
       return [true, `${zahl(ergebnis.lernfotos)} Fotos gelernt (${zahl(ergebnis.felder)} Ziffernfelder), ${minuten(performance.now() - start)} min: `
-        + `Abgleich ${minuten(abgleich)}, Vorbereiten ${minuten(vorbereiten)}, Training ${minuten(training)}, Messen ${minuten(messen)} min; `
+        + `Abgleich ${minuten(abgleich)}, Vorbereiten ${minuten(vorbereiten)}, Training auf ${gpu ? 'GPU' : 'CPU'} ${minuten(training)}, Messen ${minuten(messen)} min; `
         + `Tab verborgen ${minuten(verborgen)} min`];
     });
     document.removeEventListener('visibilitychange', sichtbarkeit);

@@ -73,6 +73,8 @@ Messung. Jeder Messpunkt besteht aus:
   nie zum Lernen genutzten Teil der Fotos klassisches Lesen, aktives und neues Netz. Das neue Netz
   geht ans Handy; dort zeigt ein Dialog die Kennzahlen und warnt, wenn es mehr still falsche
   oder weniger gelesene Werte liefert als das bisherige Lesen. Übernommen wird erst auf Tipp.
+  Bietet der Browser WebGPU, trainiert die Seite auf der Grafikkarte in wenigen Minuten, sonst
+  auf dem Prozessor in etwa einer halben Stunde; der Weg lässt sich umschalten.
 - **Zurückschalten:** Die Seite „Lernen“ listet die Netze mit Datum und Kennzahlen; jedes davon
   oder „Klassisch“ (ohne Netz) lässt sich wieder wählen. Aufbewahrt werden das aktive und die
   fünf neuesten; sie gehen in die Datensicherung, werden beim Einspielen aber nicht übernommen.

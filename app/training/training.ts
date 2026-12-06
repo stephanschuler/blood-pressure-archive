@@ -54,10 +54,10 @@ export function augment(patch: Uint8Array, nextRandom: Random, input: Floats) {
 }
 
 type ArrayType = Float32ArrayConstructor | Float64ArrayConstructor;
-const CONV = [[1, 16, INPUT_H, INPUT_W], [16, 32, INPUT_H / 2, INPUT_W / 2], [32, 64, INPUT_H / 4, INPUT_W / 4]];
-const FLAT = 64 * (INPUT_H / 8) * (INPUT_W / 8), HIDDEN = 64, CLASSES = BLANK + 1;
-const DROPOUT = 0.3, MOMENTUM = 0.1, EPSILON = 1e-5;
-const ADAM = { learningRate: 1e-3, beta1: 0.9, beta2: 0.999, epsilon: 1e-8 };
+export const CONV = [[1, 16, INPUT_H, INPUT_W], [16, 32, INPUT_H / 2, INPUT_W / 2], [32, 64, INPUT_H / 4, INPUT_W / 4]];
+export const FLAT = 64 * (INPUT_H / 8) * (INPUT_W / 8), HIDDEN = 64, CLASSES = BLANK + 1;
+export const DROPOUT = 0.3, MOMENTUM = 0.1, EPSILON = 1e-5;
+export const ADAM = { learningRate: 1e-3, beta1: 0.9, beta2: 0.999, epsilon: 1e-8 };
 
 /**
  * params/grads: je Faltung w, b, gamma, beta, dann je dichter Schicht w, b. running: Mittel und

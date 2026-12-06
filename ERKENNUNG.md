@@ -146,8 +146,8 @@ Wert: 177 richtig, 10 falsch, davon 5 als unsicher markiert.
   Zwischen zwei Trainingsläufen schwanken die Werte um etwa ±1 Prozentpunkt. Auf den einfachen
   Testfotos zeigt Übereinstimmung mit dem Segmentverfahren nur Konsistenz, keine Richtigkeit:
   deren Werte stammen selbst vom Segmentverfahren. Kombination beider Verfahren brachte nichts.
-- **Entscheidung:** Nur Vergleichswert. Der Nutzer lehnt selbst trainierte KI ab (`CLAUDE.md`:
-  „Keine selbst trainierte KI ohne ausdrücklichen Wunsch“). Seine Begründung steht nicht im
+- **Entscheidung:** Nur Vergleichswert. Der Nutzer lehnte selbst trainierte KI damals ab (damals in
+  `CLAUDE.md`: „Keine selbst trainierte KI ohne ausdrücklichen Wunsch“). Seine Begründung steht nicht im
   Transkript; dort ist nur Claudes Bestätigung belegt: „Das trainierte Modell bleibt vorerst als
   Vergleichswert liegen, in der App wird es nur auf deinen Wunsch verwendet.“
 - **Lehre:** Der Zwischenspeicher der ausgeschnittenen Ziffern (`cells.npz`) hielt nach einer

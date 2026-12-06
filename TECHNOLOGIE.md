@@ -218,6 +218,16 @@ um 1–2 falsche Werte; der schwere Testsatz ist mit 78 Fotos klein.
   Segmentverfahren.
 - Kombination beider Verfahren brachte nichts.
 
+### Ziffernleser in TypeScript
+
+Aufbau wie der Prototyp: drei Blöcke Faltung 3×3 + BatchNorm + ReLU + MaxPool (1→16→32→64), zwei
+lineare Schichten, 11 Klassen (0–9, „leer“), 122.603 Parameter. Eingabe je Ziffernfeld ein
+Graustufenausschnitt aus dem Raster von Stufe 1.
+
+- **Eigenes TypeScript ohne Abhängigkeit,** kein TensorFlow.js: App und Trainingsseite rechnen mit
+  derselben Datei (`app/src/erkennung/ziffernleser.ts`), die Gewichte gehen ohne Umrechnung ans
+  Handy. Format 1: Float32, BatchNorm in die Faltung gefaltet, 489.520 Byte. Der Trainingskern
+  liegt in `app/training/`; die App trainiert nie.
 ### Andere Geräte und Tastensuche
 
 - Von 19 Fotos ohne gefundene Taste zeigten viele das **aktuelle Medisana bei schwachem oder

@@ -126,6 +126,44 @@ export function gaussianBlur(g: Gray, ksize: number, sigma: number, round = fals
   return { w, h, data: out };
 }
 
+/** Quellpixel und Anteile je Zielpixel einer Achse, wie cv2.INTER_AREA. */
+function areaAxis(sourceLength: number, targetLength: number) {
+  const scale = sourceLength / targetLength, span = Math.ceil(scale) + 1;
+  const start = new Int32Array(targetLength), count = new Int32Array(targetLength), weight = new Float32Array(targetLength * span);
+  for (let target = 0; target < targetLength; target++) {
+    const sourceStart = target * scale, sourceEnd = Math.min(sourceLength, sourceStart + scale);
+    start[target] = Math.floor(sourceStart);
+    for (let i = start[target]; i < sourceEnd; i++)
+      weight[target * span + count[target]++] = (Math.min(i + 1, sourceEnd) - Math.max(i, sourceStart)) / scale;
+  }
+  return { start, count, weight, span };
+}
+
+/** Ausschnitt [left, right) × [top, bottom) auf width×height bringen, flächengemittelt wie cv2.INTER_AREA. */
+export function resizeArea(gray: Gray, left: number, top: number, right: number, bottom: number, width: number, height: number): Gray {
+  const { start: columnStart, count: columnCount, weight: columnWeight, span: columnSpan } = areaAxis(right - left, width);
+  const { start: rowStart, count: rowCount, weight: rowWeight, span: rowSpan } = areaAxis(bottom - top, height);
+  const rows = bottom - top, data = gray.data, resizedRows = new Float32Array(rows * width), output = new Float32Array(width * height);
+  for (let y = 0; y < rows; y++) {
+    const sourceRow = (top + y) * gray.w + left;
+    for (let x = 0; x < width; x++) {
+      const first = sourceRow + columnStart[x], weightOffset = x * columnSpan, count = columnCount[x];
+      let sum = 0;
+      for (let i = 0; i < count; i++) sum += columnWeight[weightOffset + i] * data[first + i];
+      resizedRows[y * width + x] = sum;
+    }
+  }
+  for (let y = 0; y < height; y++) {
+    const weightOffset = y * rowSpan, count = rowCount[y], firstRow = rowStart[y] * width;
+    for (let x = 0; x < width; x++) {
+      let sum = 0;
+      for (let i = 0; i < count; i++) sum += rowWeight[weightOffset + i] * resizedRows[firstRow + i * width + x];
+      output[y * width + x] = sum;
+    }
+  }
+  return { w: width, h: height, data: output };
+}
+
 /**
  * Canny mit 3x3-Sobel und L1-Gradient (OpenCV-Vorgabe) für mehrere Schwellenpaare: Gradient und
  * Maximumsuche einmal, nur die Verknüpfung schwacher und starker Kanten je Paar.

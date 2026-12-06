@@ -14,7 +14,7 @@ export type Eintrag = { label: string; detail?: string; icon: number; onPress: (
 
 const BREITE = 330;
 // setzt buildenv/build-apk.sh; Metro und Tests kennen sie nicht
-const VERSION = process.env.EXPO_PUBLIC_VERSION ?? 'Entwicklung';
+export const VERSION = process.env.EXPO_PUBLIC_VERSION ?? 'Entwicklung';
 
 const SEITEN = [
   ['aussehen', 'Aussehen', require('../assets/palette.png')],

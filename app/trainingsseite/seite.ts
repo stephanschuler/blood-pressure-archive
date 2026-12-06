@@ -1,0 +1,55 @@
+// Dünn halten: jede Änderung hier kostet einen APK-Build. Logik gehört in getestete Module.
+
+async function pruefen(liste: string, name: string, probe: () => [boolean, string] | Promise<[boolean, string]>) {
+  let ok: boolean, text: string;
+  try { [ok, text] = await probe(); } catch (error) { [ok, text] = [false, String(error)]; }
+  const listItem = document.createElement('li');
+  listItem.textContent = `${ok ? '✅' : '❌'} ${name}: ${text}`;
+  document.getElementById(liste)!.append(listItem);
+}
+
+async function voraussetzungen() {
+  const v = 'voraussetzungen';
+  await pruefen(v, 'isSecureContext', () => [isSecureContext, String(isSecureContext)]);
+  await pruefen(v, 'crossOriginIsolated', () => [crossOriginIsolated, String(crossOriginIsolated)]);
+  await pruefen(v, 'WebGPU-Adapter', async () => {
+    const gpu = (navigator as any).gpu;
+    if (!gpu) return [false, 'navigator.gpu fehlt'];
+    const adapter = await gpu.requestAdapter();
+    if (!adapter) return [false, 'requestAdapter() liefert null'];
+    return [true, [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(' ') || 'vorhanden'];
+  });
+  await pruefen(v, 'OPFS', async () => {
+    const ordner = await navigator.storage.getDirectory();
+    const datei = await ordner.getFileHandle('probe', { create: true });
+    const schreiben = await datei.createWritable();
+    await schreiben.write('ok');
+    await schreiben.close();
+    const gelesen = await (await datei.getFile()).text();
+    await ordner.removeEntry('probe');
+    const { quota = 0 } = await navigator.storage.estimate();
+    return [gelesen === 'ok', `schreiben und lesen ${gelesen === 'ok' ? 'geht' : 'scheitert'}, Kontingent ${Math.round(quota / 1e6)} MB`];
+  });
+}
+
+async function verbindung() {
+  const v = 'verbindung';
+  await pruefen(v, 'App', async () => {
+    const response = await fetch('/info');
+    return [response.ok, response.ok ? `Version ${(await response.json()).version}` : `HTTP ${response.status}`];
+  });
+  await pruefen(v, 'Bytes hin und zurück', async () => {
+    const hin = new Uint8Array(1 << 20);
+    // getRandomValues füllt höchstens 64 KiB je Aufruf
+    for (let i = 0; i < hin.length; i += 65536) crypto.getRandomValues(hin.subarray(i, i + 65536));
+    const start = performance.now();
+    const response = await fetch('/echo', { method: 'PUT', body: hin });
+    if (!response.ok) return [false, `HTTP ${response.status}`];
+    const zurueck = new Uint8Array(await response.arrayBuffer());
+    const gleich = zurueck.length === hin.length && zurueck.every((byte, i) => byte === hin[i]);
+    return [gleich, `1 MB ${gleich ? 'gleich' : 'verändert'}, ${Math.round(performance.now() - start)} ms`];
+  });
+}
+
+voraussetzungen();
+verbindung();

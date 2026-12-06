@@ -1,11 +1,47 @@
 package de.g4n.bloodpressurearchive.lernmodus
 
 import fi.iki.elonen.NanoHTTPD
+import java.io.ByteArrayInputStream
+import java.io.EOFException
+import java.io.File
+import java.io.InputStream
 import javax.net.ssl.SSLContext
 
-class HttpRequest(val method: String, val path: String, val headers: Map<String, String>)
+class HttpRequest(
+  val method: String,
+  val path: String,
+  val query: String?,
+  val headers: Map<String, String>,
+  val bodyLength: Long,
+  private val input: InputStream,
+) {
+  private var remaining = bodyLength
+  val consumed get() = remaining == 0L
 
-class HttpResponse(val status: Int, val mimeType: String, val body: String, val headers: Map<String, String> = emptyMap())
+  fun copyBodyTo(file: File) = file.outputStream().use { output ->
+    val buffer = ByteArray(64 * 1024)
+    while (remaining > 0) {
+      val bytesRead = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+      if (bytesRead < 0) throw EOFException("Request body ended early")
+      output.write(buffer, 0, bytesRead)
+      remaining -= bytesRead
+    }
+  }
+}
+
+class HttpResponse(
+  val status: Int,
+  val mimeType: String,
+  val body: InputStream,
+  val length: Long,
+  val headers: Map<String, String> = emptyMap(),
+) {
+  constructor(status: Int, mimeType: String, body: ByteArray, headers: Map<String, String> = emptyMap()) :
+    this(status, mimeType, ByteArrayInputStream(body), body.size.toLong(), headers)
+
+  constructor(status: Int, mimeType: String, body: String, headers: Map<String, String> = emptyMap()) :
+    this(status, mimeType, body.toByteArray(), headers)
+}
 
 interface Server {
   fun stop()
@@ -16,9 +52,19 @@ interface Server {
 fun startServer(host: String, port: Int, tls: SSLContext, handle: (HttpRequest) -> HttpResponse): Server {
   val server = object : NanoHTTPD(host, port), Server {
     override fun serve(session: IHTTPSession): Response {
-      val response = handle(HttpRequest(session.method.name, session.uri, session.headers))
-      val status = checkNotNull(Response.Status.lookup(response.status)) { "Unknown HTTP status ${response.status}" }
-      return newFixedLengthResponse(status, response.mimeType, response.body).apply { response.headers.forEach(::addHeader) }
+      val length = session.headers["content-length"]?.toLongOrNull()?.coerceAtLeast(0) ?: 0
+      val request = HttpRequest(session.method.name, session.uri, session.queryParameterString, session.headers, length, session.inputStream)
+      val response = handle(request)
+      // 2.3.1 lacks some codes (504 among them); without a fallback the connection would just drop.
+      val status = Response.Status.lookup(response.status) ?: object : Response.IStatus {
+        override fun getRequestStatus() = response.status
+        override fun getDescription() = "${response.status}"
+      }
+      return newFixedLengthResponse(status, response.mimeType, response.body, response.length).apply {
+        response.headers.forEach(::addHeader)
+        // Ungelesener Körper stünde sonst als nächste Anfrage auf der Verbindung.
+        if (!request.consumed) closeConnection(true)
+      }
     }
 
     // 2.3.1 gzips text/* and JSON as a chunked body, even on 204: Chrome reads those bytes as the start of

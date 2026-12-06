@@ -16,6 +16,7 @@ import * as datenbank from '../src/datenbank';
 import * as db from '../src/db';
 import * as fotoModule from '../src/foto';
 import { memoryDb } from '../tests/sqlite';
+import Lernmodus from '../modules/lernmodus';
 
 // db.ts öffnet die Datenbank einmal beim Laden; die Attrappe leitet an die Datenbank des laufenden Tests weiter
 declare global { var testDb: ReturnType<typeof memoryDb>; var sicherung: ReturnType<typeof memoryDb> & { closeSync: jest.Mock }; }
@@ -36,17 +37,23 @@ jest.mock('expo-file-system', () => ({
   Paths: { cache: 'cache' },
 }));
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn() }));
-// Kotlin-Modul: Zustand und Ereignis nachgebildet, ohne Server
+// Kotlin-Modul: Zustand und Ereignisse nachgebildet, ohne Server; `ausloesen` spielt eine Anfrage ein
 jest.mock('../modules/lernmodus', () => {
-  const hoerer = new Set<Function>();
+  const hoererJeName = new Map<string, Set<Function>>();
+  const ausloesen = (name: string, wert: unknown) => hoererJeName.get(name)?.forEach((hoerer) => hoerer(wert));
   let adresse: string | null = null;
-  const melden = (neueAdresse: string | null) => { adresse = neueAdresse; hoerer.forEach((h) => h({ adresse })); };
+  const melden = (neueAdresse: string | null) => { adresse = neueAdresse; ausloesen('onZustand', { adresse }); };
   return { __esModule: true, default: {
     adresse: () => adresse,
     fingerabdruck: () => '3F A0 12 9C 44 D1 7B E2',
     start: async () => { melden('192.168.1.20:8443'); return adresse; },
     stop: () => melden(null),
-    addListener: (_: string, h: Function) => { hoerer.add(h); return { remove: () => hoerer.delete(h) }; },
+    antworten: jest.fn(),
+    ausloesen,
+    addListener: (name: string, hoerer: Function) => {
+      hoererJeName.set(name, (hoererJeName.get(name) ?? new Set()).add(hoerer));
+      return { remove: () => hoererJeName.get(name)!.delete(hoerer) };
+    },
   } };
 });
 jest.mock('expo-print', () => ({ printToFileAsync: jest.fn(async () => ({ uri: 'file:///cache/druck.pdf' })) }));
@@ -245,6 +252,13 @@ test('Seitenleiste: Lern-Modus an zeigt die Adresse, aus nimmt sie weg', async (
   await fireEvent.press(screen.getByRole('button', { name: 'Aus' }));
   expect(screen.queryByText(/^https:/)).toBeNull();
   expect(screen.queryByText(/^Zertifikat/)).toBeNull();
+});
+
+test('Lern-Modus: Anfragen beantwortet die App auch bei geschlossener Seitenleiste', async () => {
+  await render(<App />);
+  const modul = Lernmodus as typeof Lernmodus & { antworten: jest.Mock; ausloesen: (name: string, wert: unknown) => void };
+  modul.ausloesen('onAnfrage', { id: '7', method: 'GET', path: '/info', query: null, headers: {}, datei: null });
+  await waitFor(() => expect(modul.antworten).toHaveBeenCalledWith('7', { status: 200, json: '{"version":"Entwicklung"}' }));
 });
 
 /** Zurück-Taste nachbilden: angemeldete Handler abfangen, den zuletzt angemeldeten auslösen. */

@@ -11,6 +11,7 @@ import { dateiOeffnen, dateiname, inOrdnerSpeichern, pdf, teilen } from './src/d
 import type { Values } from './src/erkennung/segments';
 import { exportiert as exportWert, parseFormat, parseZiel, type Format, type Ziel } from './src/export';
 import { importPhotos, pendingPhotos, takePhoto } from './src/foto';
+import { verbinden } from './src/lernmodus';
 import { parseRaster, type Raster } from './src/raster';
 import type { Messpunkt } from './src/messung';
 import { erkennungsfehler, useQueue, type Bilanz, type Meldung, type Offen } from './src/queue';
@@ -20,6 +21,7 @@ import { csv, xlsx } from './src/tabelle';
 import { AKZENT_FARBEN, COLORS, parseAkzent, parseTheme, type Akzent, type Colors, type Theme } from './src/theme';
 
 migrate();
+verbinden();
 
 Appearance.setColorScheme(parseTheme(getSetting('theme')));
 

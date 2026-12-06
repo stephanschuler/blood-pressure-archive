@@ -1,55 +1,24 @@
 package de.g4n.bloodpressurearchive.lernmodus
 
+import android.net.Uri
+import android.util.Log
 import android.view.WindowManager
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.util.UUID
+import java.util.concurrent.CancellationException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 // Fest: Chrome merkt sich die Zertifikatsausnahme je Host.
 private const val PORT = 8443
-
-// Belege für Schritt 2, ohne DevTools abzulesen: Training braucht WebGPU, Worker mit geteiltem
-// Speicher (crossOriginIsolated) und OPFS als Foto-Cache. Kein `$` im Skript: Kotlin setzt sonst ein.
-private const val TESTSEITE = """<!doctype html>
-<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Lern-Modus</title>
-<h1>Lern-Modus</h1>
-<p>Verbindung zum Handy steht.</p>
-<ul id="belege" style="font: 16px monospace; list-style: none; padding: 0"></ul>
-<script>
-const belege = document.getElementById('belege');
-async function pruefen(name, probe) {
-  let ok, text;
-  try { [ok, text] = await probe(); } catch (e) { [ok, text] = [false, String(e)]; }
-  const li = document.createElement('li');
-  li.textContent = (ok ? '\u2705 ' : '\u274C ') + name + ': ' + text;
-  belege.append(li);
-}
-(async () => {
-  await pruefen('isSecureContext', () => [isSecureContext, String(isSecureContext)]);
-  await pruefen('crossOriginIsolated', () => [crossOriginIsolated, String(crossOriginIsolated)]);
-  await pruefen('WebGPU-Adapter', async () => {
-    if (!navigator.gpu) return [false, 'navigator.gpu fehlt'];
-    const adapter = await navigator.gpu.requestAdapter();
-    if (!adapter) return [false, 'requestAdapter() liefert null'];
-    return [true, [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(' ') || 'vorhanden'];
-  });
-  await pruefen('OPFS', async () => {
-    const ordner = await navigator.storage.getDirectory();
-    const datei = await ordner.getFileHandle('probe', { create: true });
-    const schreiben = await datei.createWritable();
-    await schreiben.write('ok');
-    await schreiben.close();
-    const gelesen = await (await datei.getFile()).text();
-    await ordner.removeEntry('probe');
-    const { quota } = await navigator.storage.estimate();
-    return [gelesen === 'ok', 'schreiben und lesen ' + (gelesen === 'ok' ? 'geht' : 'scheitert') + ', Kontingent ' + Math.round(quota / 1e6) + ' MB'];
-  });
-})();
-</script>
-</html>"""
 
 // COOP und COEP auf jeder Antwort: Auch Worker-Skripte brauchen sie, sonst endet crossOriginIsolated.
 private val ISOLATION = mapOf(
@@ -57,14 +26,31 @@ private val ISOLATION = mapOf(
   "Cross-Origin-Embedder-Policy" to "require-corp",
 )
 
+// Trainingsseite, von buildenv/build-apk.sh in die Assets gebündelt.
+private const val SEITE = "trainingsseite"
+private val SEITENDATEI = Regex("""/([\w-]+\.(html|js))?""")
+private val MIME = mapOf("html" to "text/html; charset=utf-8", "js" to "text/javascript; charset=utf-8")
+
+// Archivfotos bis 2,7 MB; die Grenze hält nur Unfug vom Speicher fern.
+private const val KOERPER_MAX = 64L * 1024 * 1024
+private const val ZEITLIMIT_S = 120L
+
+/** Was JS auf `onAnfrage` meldet: `json` schon als Text, `datei` als `file://`-URI. */
+class Antwort : Record {
+  @Field val status: Int = 500
+  @Field val json: String? = null
+  @Field val datei: String? = null
+}
+
 class LernmodusModule : Module() {
   private var server: Server? = null
   private var adresse: String? = null
+  private val offen = ConcurrentHashMap<String, CompletableFuture<Antwort>>()
   private val tls by lazy { tlsContext(File(appContext.persistentFilesDirectory, "lernmodus.p12")) }
 
   override fun definition() = ModuleDefinition {
     Name("Lernmodus")
-    Events("onZustand")
+    Events("onZustand", "onAnfrage")
 
     Function("adresse") { adresse }
 
@@ -73,6 +59,11 @@ class LernmodusModule : Module() {
     AsyncFunction("start") { start() }
 
     Function("stop") { stop() }
+
+    // Nicht angenommen nach Zeitlimit oder stop(): Dann sendet und löscht niemand die Datei.
+    Function("antworten") { id: String, antwort: Antwort ->
+      if (offen[id]?.complete(antwort) != true && antwort.temporaer) antwort.datei?.let { uri -> Uri.parse(uri).path?.let(::File)?.delete() }
+    }
 
     // Nur im Vordergrund: Im Hintergrund hielte niemand den Server im Blick.
     OnActivityEntersBackground { stop() }
@@ -99,13 +90,66 @@ class LernmodusModule : Module() {
     server = null
     adresse = null
     laufend.stop()
+    offen.values.forEach { it.cancel(false) }
     bildschirmAn(false)
     sendEvent("onZustand", mapOf("adresse" to null))
   }
 
-  private fun antworten(request: HttpRequest): HttpResponse =
-    if (request.method == "GET" && request.path == "/") HttpResponse(200, "text/html; charset=utf-8", TESTSEITE, ISOLATION)
-    else HttpResponse(404, "text/plain", "Not found", ISOLATION)
+  private fun antworten(request: HttpRequest): HttpResponse {
+    val response = try {
+      val datei = SEITENDATEI.matchEntire(request.path)
+      if (request.method == "GET" && datei != null) seitendatei(datei.groupValues[1].ifEmpty { "index.html" })
+      else weiterreichen(request)
+    } catch (error: Exception) {
+      Log.e("Lernmodus", "${request.method} ${request.path} failed", error)
+      text(500, "Internal error")
+    }
+    return HttpResponse(response.status, response.mimeType, response.body, response.length, response.headers + ISOLATION)
+  }
+
+  private fun seitendatei(name: String): HttpResponse {
+    val assets = appContext.reactContext?.assets ?: throw IllegalStateException("No React context")
+    val bytes = try {
+      assets.open("$SEITE/$name").use { it.readBytes() }
+    } catch (error: java.io.FileNotFoundException) {
+      return text(404, "Not found")
+    }
+    return HttpResponse(200, MIME[name.substringAfterLast('.')] ?: "application/octet-stream", bytes)
+  }
+
+  // Bytes bleiben in Kotlin: JS bekommt den Körper als Datei und antwortet mit JSON oder einem Dateipfad.
+  private fun weiterreichen(request: HttpRequest): HttpResponse {
+    if (request.bodyLength > KOERPER_MAX) return text(413, "Request body too large")
+    val koerper = if (request.bodyLength > 0) File.createTempFile("anfrage", null, appContext.cacheDirectory) else null
+    val id = UUID.randomUUID().toString()
+    val zusage = CompletableFuture<Antwort>()
+    offen[id] = zusage
+    try {
+      koerper?.let(request::copyBodyTo)
+      sendEvent("onAnfrage", mapOf(
+        "id" to id, "method" to request.method, "path" to request.path, "query" to request.query,
+        "headers" to request.headers, "datei" to koerper?.let { Uri.fromFile(it).toString() },
+      ))
+      val antwort = try {
+        zusage.get(ZEITLIMIT_S, TimeUnit.SECONDS)
+      } catch (error: TimeoutException) {
+        return text(504, "No answer from app")
+      } catch (error: CancellationException) {
+        return text(503, "Learning mode stopped")
+      }
+      antwort.datei?.let { uri ->
+        // Geöffnet vor dem Löschen im finally: Antwortet JS mit dem Körper selbst, bleibt er so lesbar.
+        val datei = File(checkNotNull(Uri.parse(uri).path) { "Invalid file URI $uri" })
+        return HttpResponse(antwort.status, "application/octet-stream", datei.inputStream(), datei.length())
+      }
+      return HttpResponse(antwort.status, "application/json; charset=utf-8", antwort.json ?: "")
+    } finally {
+      offen.remove(id)
+      koerper?.delete()
+    }
+  }
+
+  private fun text(status: Int, text: String) = HttpResponse(status, "text/plain; charset=utf-8", text)
 
   private fun bildschirmAn(an: Boolean) {
     val activity = appContext.currentActivity ?: return

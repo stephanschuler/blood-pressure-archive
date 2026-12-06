@@ -11,6 +11,11 @@ cd /build/app
 # wie Android sie meldet (app.config.ts); die Seitenleiste zeigt sie
 export EXPO_PUBLIC_VERSION=$(node -p "require('./app.json').expo.version")-${GIT_HASH:-dev}
 npm ci --no-audit --no-fund
+# Trainingsseite in die Assets des Moduls; nur hier im Volume, nie im Projektordner
+seite=modules/lernmodus/android/src/main/assets/trainingsseite
+mkdir -p $seite
+cp trainingsseite/index.html $seite/
+npx --no esbuild trainingsseite/seite.ts --bundle --format=iife --target=chrome120 --log-level=warning --outfile=$seite/seite.js
 npx expo prebuild --platform android --no-install --clean
 cd android
 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --console=plain

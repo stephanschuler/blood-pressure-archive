@@ -482,6 +482,13 @@ schickt das Netz zurück. Code: Kotlin-Modul `app/modules/lernmodus/`, Routen in
 - **Nur im Vordergrund:** Der Server stoppt, sobald die App in den Hintergrund geht; solange er
   läuft, bleibt der Bildschirm an. Er bindet nur an die WLAN-Adresse, mit festem Port, weil Chromes
   Zertifikatsausnahme je Host gilt.
+- **Brücke Kotlin ↔ JS:** Bytes bleiben in Kotlin. Der Anfragekörper landet als Datei im Cache
+  (bis 64 MB), JS bekommt Methode, Pfad, Kopfzeilen und Dateipfad und antwortet mit Status und JSON
+  oder einem Dateipfad, den Kotlin streamt; Zeitlimit 120 s. Begleitdaten zu Bytes (Archivfoto,
+  Netz) stehen als JSON in einer Kopfzeile, ohne eigenes Containerformat.
+- **Trainingsseite:** `buildenv/build-apk.sh` bündelt sie mit esbuild in die Assets des Moduls.
+  Jede Änderung an der Seite kostet einen APK-Build; die Logik liegt deshalb in TS-Modulen mit
+  Node-Tests, die Seite selbst bleibt dünn.
 
 ### Zertifikat und Chrome
 
@@ -500,6 +507,12 @@ schickt das Netz zurück. Code: Kotlin-Modul `app/modules/lernmodus/`, Routen in
 - **Kein HTTP-Cache, keine Service Worker.** `<a download>` scheitert mit „Netzwerkfehler“:
   Chromes Download-Weg übernimmt die Ausnahme nicht. Dateien aus dem Lern-Modus deshalb immer per
   `fetch`, gespeichert über `showSaveFilePicker()`.
+
+### Routen
+
+| Route                                     | Zweck                                                        |
+|-------------------------------------------|--------------------------------------------------------------|
+| `GET /info`                               | Version der App                                              |
 
 ## Lokal auf dem Mac
 

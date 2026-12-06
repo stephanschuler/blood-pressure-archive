@@ -66,6 +66,8 @@ Messung. Jeder Messpunkt besteht aus:
   dem Handy; die App liest danach mit dem übernommenen Netz.
 - **Einschalten** auf der Seite „Lernen“ der Seitenleiste. Das Handy zeigt eine Adresse im WLAN;
   Chrome am Mac öffnet dort die Trainingsseite. Der Modus läuft nur, solange die App im
+  Vordergrund ist, und hält solange den Bildschirm an.
+- **Kopplung:** Die Seite zeigt einen Code aus 6 Zeichen, das Handy fragt „Bist das du?“. Erst nach
 
 ### Datenschutz
 

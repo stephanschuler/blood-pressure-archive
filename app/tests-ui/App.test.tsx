@@ -49,6 +49,7 @@ jest.mock('../modules/lernmodus', () => {
     start: async () => { melden('192.168.1.20:8443'); return adresse; },
     stop: () => melden(null),
     antworten: jest.fn(),
+    koppeln: jest.fn(),
     ausloesen,
     addListener: (name: string, hoerer: Function) => {
       hoererJeName.set(name, (hoererJeName.get(name) ?? new Set()).add(hoerer));
@@ -259,6 +260,31 @@ test('Lern-Modus: Anfragen beantwortet die App auch bei geschlossener Seitenleis
   const modul = Lernmodus as typeof Lernmodus & { antworten: jest.Mock; ausloesen: (name: string, wert: unknown) => void };
   modul.ausloesen('onAnfrage', { id: '7', method: 'GET', path: '/info', query: null, headers: {}, datei: null });
   await waitFor(() => expect(modul.antworten).toHaveBeenCalledWith('7', { status: 200, json: '{"version":"Entwicklung"}' }));
+});
+
+test('Lern-Modus: Kopplung zeigt den Code, Ja geht an Kotlin, Ende schließt den Dialog', async () => {
+  await render(<App />);
+  const modul = Lernmodus as typeof Lernmodus & { koppeln: jest.Mock; ausloesen: (name: string, wert: unknown) => void };
+  await act(async () => modul.ausloesen('onKopplung', { code: 'K7MPX2' }));
+  expect(screen.getByText('Bist das du?')).toBeOnTheScreen();
+  expect(screen.getByText('K7MPX2')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Ja' }));
+  expect(modul.koppeln).toHaveBeenCalledWith('K7MPX2', true);
+  await act(async () => modul.ausloesen('onKopplung', { code: null }));
+  expect(screen.queryByText('Bist das du?')).toBeNull();
+});
+
+test.each([
+  ['Nein', () => fireEvent.press(screen.getByRole('button', { name: 'Nein' }))],
+  // Zurück-Taste: Android ruft onRequestClose des Modals
+  ['Zurück-Taste', () => fireEvent(screen.getByText('Bist das du?'), 'requestClose')],
+])('Lern-Modus: Kopplung mit %s lehnt ab', async (_, ablehnen) => {
+  await render(<App />);
+  const modul = Lernmodus as typeof Lernmodus & { koppeln: jest.Mock; ausloesen: (name: string, wert: unknown) => void };
+  await act(async () => modul.ausloesen('onKopplung', { code: 'K7MPX2' }));
+  await ablehnen();
+  expect(modul.koppeln).toHaveBeenCalledTimes(1);
+  expect(modul.koppeln).toHaveBeenCalledWith('K7MPX2', false);
 });
 
 /** Zurück-Taste nachbilden: angemeldete Handler abfangen, den zuletzt angemeldeten auslösen. */

@@ -43,6 +43,8 @@ class HttpResponse(
     this(status, mimeType, body.toByteArray(), headers)
 }
 
+fun text(status: Int, text: String) = HttpResponse(status, "text/plain; charset=utf-8", text)
+
 interface Server {
   fun stop()
 }

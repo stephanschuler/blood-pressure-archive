@@ -1,4 +1,9 @@
 // Dünn halten: jede Änderung hier kostet einen APK-Build. Logik gehört in getestete Module.
+import { kopplungscode } from './kopplung';
+
+const KOPPLUNG_FEHLER: Record<number, string> = {
+  403: 'auf dem Handy abgelehnt', 408: 'auf dem Handy nicht beantwortet (60 s)', 409: 'eine andere Kopplung läuft', 503: 'Lern-Modus beendet',
+};
 
 async function pruefen(liste: string, name: string, probe: () => [boolean, string] | Promise<[boolean, string]>) {
   let ok: boolean, text: string;
@@ -32,8 +37,23 @@ async function voraussetzungen() {
   });
 }
 
+// Ohne Sitzung antwortet das Handy außer auf die Seite und die Kopplung mit 403.
+async function sitzung(): Promise<[boolean, string]> {
+  if ((await fetch('/info')).status !== 403) return [true, 'besteht'];
+  const code = kopplungscode();
+  const anzeige = document.getElementById('code')!;
+  anzeige.textContent = `Auf dem Handy bestätigen: ${code}`;
+  try {
+    const res = await fetch(`/kopplung/${code}`, { method: 'POST' });
+    return res.ok ? [true, `gekoppelt mit ${code}`] : [false, `${KOPPLUNG_FEHLER[res.status] ?? `HTTP ${res.status}`}; Seite neu laden für einen neuen Versuch`];
+  } finally {
+    anzeige.textContent = '';
+  }
+}
+
 async function verbindung() {
   const v = 'verbindung';
+  await pruefen(v, 'Sitzung', sitzung);
   await pruefen(v, 'App', async () => {
     const response = await fetch('/info');
     return [response.ok, response.ok ? `Version ${(await response.json()).version}` : `HTTP ${response.status}`];

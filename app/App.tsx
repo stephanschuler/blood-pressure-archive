@@ -1,8 +1,11 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import { useEvent } from 'expo';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, Animated, Appearance, BackHandler, Easing, Image, Keyboard, Pressable, ScrollView, Text, TextInput, View, useColorScheme } from 'react-native';
+import { Alert, Animated, Appearance, BackHandler, Easing, Image, Keyboard, Modal, Pressable, ScrollView, Text, TextInput, View, useColorScheme } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import Lernmodus from './modules/lernmodus';
 
 import { parseAuswahl, type Auswahl } from './src/auswertung';
 import { deleteMesspunkt, einspielen, getSetting, insertMesspunkt, listMessungen, migrate, setSetting, sichern, updateMesspunkt, zaehlen, zaehlenFotos, type Messung } from './src/db';
@@ -31,6 +34,8 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <Main />
+      {/* neben Main: Ein Wechsel zwischen dessen Ansichten verlöre sonst den Code */}
+      <Kopplung />
     </SafeAreaProvider>
   );
 }
@@ -211,6 +216,33 @@ function Main() {
       <Seitenleiste offen={menue} onClose={() => setMenue(false)} theme={theme} onTheme={waehleTheme} raster={raster} onRaster={waehleRaster} akzent={akzent} onAkzent={waehleAkzent} sicherung={sicherung} format={format} onFormat={waehleFormat} ziel={ziel} onZiel={waehleZiel} onExport={exportieren} exportiert={exportiert} fotos={menue ? zaehlenFotos() : 0} fehler={erkennungsfehler()} colors={colors} />
       <StatusBar style="auto" />
     </View>
+  );
+}
+
+/** Der Chrome am Mac zeigt denselben Code; Kotlin schließt mit `code: null`, auch nach 60 s. */
+function Kopplung() {
+  const colors = COLORS[useColorScheme() === 'dark' ? 'dark' : 'light'];
+  const { code } = useEvent(Lernmodus, 'onKopplung', { code: null });
+  if (!code) return null;
+  const knopf = (label: string, bestaetigt: boolean) => (
+    <Pressable onPress={() => Lernmodus.koppeln(code, bestaetigt)} accessibilityRole="button" style={{ paddingVertical: 10, paddingHorizontal: 16 }}>
+      <Text style={{ fontSize: 14, fontWeight: '600', color: colors.focus }}>{label}</Text>
+    </Pressable>
+  );
+  return (
+    <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => Lernmodus.koppeln(code, false)}>
+      <View style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 24 }}>
+        <View style={{ backgroundColor: colors.bg, borderRadius: 28, padding: 24, gap: 16, elevation: 6 }}>
+          <Text style={{ fontSize: 24, color: colors.text }}>Bist das du?</Text>
+          <Text style={{ fontSize: 14, color: colors.sub }}>Ein Browser will sich mit dem Lern-Modus verbinden. Ja nur, wenn der Chrome am Mac diesen Code zeigt:</Text>
+          <Text style={{ fontSize: 36, fontFamily: 'monospace', letterSpacing: 4, textAlign: 'center', color: colors.text }}>{code}</Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+            {knopf('Nein', false)}
+            {knopf('Ja', true)}
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }
 

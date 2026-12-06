@@ -46,11 +46,12 @@ class LernmodusModule : Module() {
   private var server: Server? = null
   private var adresse: String? = null
   private val offen = ConcurrentHashMap<String, CompletableFuture<Antwort>>()
+  private val kopplung = Kopplung { code -> sendEvent("onKopplung", mapOf("code" to code)) }
   private val tls by lazy { tlsContext(File(appContext.persistentFilesDirectory, "lernmodus.p12")) }
 
   override fun definition() = ModuleDefinition {
     Name("Lernmodus")
-    Events("onZustand", "onAnfrage")
+    Events("onZustand", "onAnfrage", "onKopplung")
 
     Function("adresse") { adresse }
 
@@ -64,6 +65,8 @@ class LernmodusModule : Module() {
     Function("antworten") { id: String, antwort: Antwort ->
       if (offen[id]?.complete(antwort) != true && antwort.temporaer) antwort.datei?.let { uri -> Uri.parse(uri).path?.let(::File)?.delete() }
     }
+
+    Function("koppeln") { code: String, bestaetigt: Boolean -> kopplung.antworten(code, bestaetigt) }
 
     // Nur im Vordergrund: Im Hintergrund hielte niemand den Server im Blick.
     OnActivityEntersBackground { stop() }
@@ -86,6 +89,7 @@ class LernmodusModule : Module() {
 
   @Synchronized
   private fun stop() {
+    kopplung.beenden()
     val laufend = server ?: return
     server = null
     adresse = null
@@ -98,8 +102,14 @@ class LernmodusModule : Module() {
   private fun antworten(request: HttpRequest): HttpResponse {
     val response = try {
       val datei = SEITENDATEI.matchEntire(request.path)
-      if (request.method == "GET" && datei != null) seitendatei(datei.groupValues[1].ifEmpty { "index.html" })
-      else weiterreichen(request)
+      val code = KOPPLUNG.matchEntire(request.path)?.groupValues?.get(1)
+      when {
+        request.method == "GET" && datei != null -> seitendatei(datei.groupValues[1].ifEmpty { "index.html" })
+        request.method == "POST" && code != null -> kopplung.anfragen(code)
+        // Vor dem Lesen des Körpers: Ohne Sitzung landet keine Datei im Cache.
+        !kopplung.hatSitzung(request.headers) -> text(403, "No session")
+        else -> weiterreichen(request)
+      }
     } catch (error: Exception) {
       Log.e("Lernmodus", "${request.method} ${request.path} failed", error)
       text(500, "Internal error")
@@ -148,8 +158,6 @@ class LernmodusModule : Module() {
       koerper?.delete()
     }
   }
-
-  private fun text(status: Int, text: String) = HttpResponse(status, "text/plain; charset=utf-8", text)
 
   private fun bildschirmAn(an: Boolean) {
     val activity = appContext.currentActivity ?: return

@@ -508,10 +508,18 @@ schickt das Netz zurück. Code: Kotlin-Modul `app/modules/lernmodus/`, Routen in
   Chromes Download-Weg übernimmt die Ausnahme nicht. Dateien aus dem Lern-Modus deshalb immer per
   `fetch`, gespeichert über `showSaveFilePicker()`.
 
+### Kopplung
+
+Die Seite erzeugt 6 Zeichen ohne Verwechsler wie 0/O, das Handy zeigt sie mit „Bist das du?“. Nach
+Ja setzt es einen Sitzungsschlüssel als Cookie (32 Zufallsbytes, `Secure`, `HttpOnly`,
+`SameSite=Strict`). Es gibt eine Sitzung; sie endet mit dem Modus. Kotlin prüft sie vor jeder Route
+außer Seitendateien und Kopplung, noch vor dem Lesen des Körpers: ohne Sitzung 403.
+
 ### Routen
 
 | Route                                     | Zweck                                                        |
 |-------------------------------------------|--------------------------------------------------------------|
+| `POST /kopplung/<code>`                   | Kopplung; wartet bis 60 s auf Ja oder Nein                   |
 | `GET /info`                               | Version der App                                              |
 
 ## Lokal auf dem Mac

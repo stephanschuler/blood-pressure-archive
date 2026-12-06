@@ -1,6 +1,7 @@
 // Dünn halten: jede Änderung hier kostet einen APK-Build. Logik gehört in getestete Module.
 import { abgleichen, opfs } from './fotos';
 import { kopplungscode } from './kopplung';
+import { holen, senden, testBegleitdaten } from './netze';
 
 const KOPPLUNG_FEHLER: Record<number, string> = {
   403: 'auf dem Handy abgelehnt', 408: 'auf dem Handy nicht beantwortet (60 s)', 409: 'eine andere Kopplung läuft', 503: 'Lern-Modus beendet',
@@ -89,6 +90,25 @@ function fotos() {
   };
 }
 
+function netze() {
+  const liste = 'netzliste';
+  (document.getElementById('netze') as HTMLButtonElement).onclick = () => pruefen(liste, 'Netze', async () => {
+    const { netze, aktiv } = await holen(fetch, 'leser');
+    return [true, `${netze.length} auf dem Handy, aktiv: ${aktiv ? `#${aktiv.netz.id} vom ${aktiv.netz.zeit}, ${aktiv.gewichte.length} Byte geholt` : 'klassisch'}`];
+  });
+  const testnetz = document.getElementById('testnetz') as HTMLInputElement;
+  for (const besser of [true, false]) {
+    (document.getElementById(besser ? 'besser' : 'schlechter') as HTMLButtonElement).onclick = () => pruefen(liste, 'Testnetz senden', async () => {
+      const datei = testnetz.files?.[0];
+      if (!datei) return [false, 'erst eine Datei wählen'];
+      const { aktiv } = await holen(fetch, 'leser');
+      const { grund } = await senden(fetch, 'leser', new Uint8Array(await datei.arrayBuffer()), testBegleitdaten(aktiv?.netz ?? null, besser));
+      return [true, grund ? `Handy warnt: ${grund}` : 'auf dem Handy „Übernehmen“ tippen'];
+    });
+  }
+}
+
 voraussetzungen();
 verbindung();
 fotos();
+netze();

@@ -6,7 +6,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import Lernmodus from '../modules/lernmodus';
+import { setAktivesNetz } from './db';
 import { FORMATE, ZIELE, ZIEL_LABEL, zuletzt, type Format, type Ziel } from './export';
+import { zaehlungText, type Kennzahlen } from './netze';
+import { useNetze } from './netzwahl';
 import { RASTER, type Raster } from './raster';
 import { AKZENT_FARBEN, AKZENT_LABEL, AKZENTE, THEMES, THEME_LABEL, type Akzent, type Colors, type Theme } from './theme';
 
@@ -29,18 +32,19 @@ const FORMAT_ICON: Record<Format, number> = {
 };
 const ZIEL_ICON: Record<Ziel, number> = { ordner: require('../assets/folder.png'), teilen: require('../assets/share.png') };
 
-export function Seitenleiste({ offen, onClose, theme, onTheme, raster, onRaster, akzent, onAkzent, sicherung, format, onFormat, ziel, onZiel, onExport, exportiert, fotos, fehler, colors }: {
+export function Seitenleiste({ offen, onClose, theme, onTheme, raster, onRaster, akzent, onAkzent, sicherung, format, onFormat, ziel, onZiel, onExport, exportiert, fotos, neu, fehler, colors }: {
   offen: boolean; onClose: () => void; theme: Theme; onTheme: (t: Theme) => void; raster: Raster; onRaster: (r: Raster) => void;
   akzent: Akzent; onAkzent: (a: Akzent) => void; sicherung: Eintrag[];
   format: Format; onFormat: (f: Format) => void; ziel: Ziel; onZiel: (z: Ziel) => void; onExport: () => void; exportiert: string | null;
-  fotos: number; fehler: string | null; colors: Colors;
+  fotos: number; neu: number; fehler: string | null; colors: Colors;
 }) {
   const insets = useSafeAreaInsets();
   const schema = useColorScheme() === 'dark' ? 'dark' : 'light';
   const [seite, setSeite] = useState<Seite>('aussehen');
   const x = useRef(new Animated.Value(-BREITE)).current;
   useEffect(() => {
-    if (offen) Animated.timing(x, { toValue: 0, duration: 200, useNativeDriver: true }).start();
+    if (!offen) return;
+    Animated.timing(x, { toValue: 0, duration: 200, useNativeDriver: true }).start();
   }, [offen]);
   const schliessen = () => Animated.timing(x, { toValue: -BREITE, duration: 150, useNativeDriver: true }).start(onClose);
   const titel = { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4, fontSize: 12, fontWeight: '600', color: colors.sub } as const;
@@ -136,11 +140,13 @@ export function Seitenleiste({ offen, onClose, theme, onTheme, raster, onRaster,
                 onPress={() => setSeite(s)}
                 accessibilityRole="tab"
                 accessibilityLabel={label}
+                accessibilityHint={s === 'lernen' && neu ? `${neu} neue Fotos zum Lernen` : undefined}
                 accessibilityState={{ selected: s === seite }}
                 style={{ alignItems: 'center', gap: 4, paddingVertical: 10 }}
               >
                 <View style={{ width: 48, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: s === seite ? colors.selected : 'transparent' }}>
                   <Image source={icon} style={{ width: 24, height: 24, tintColor: s === seite ? colors.text : colors.sub }} />
+                  {s === 'lernen' && <Abzeichen zahl={neu} colors={colors} lage={{ top: -2, right: 2 }} />}
                 </View>
                 <Text style={{ fontSize: 11, color: s === seite ? colors.text : colors.sub, fontWeight: s === seite ? '600' : '400' }}>{label}</Text>
               </Pressable>
@@ -162,6 +168,7 @@ export function Seitenleiste({ offen, onClose, theme, onTheme, raster, onRaster,
 
 function Lernen({ titel, colors }: { titel: TextStyle; colors: Colors }) {
   const { adresse } = useEvent(Lernmodus, 'onZustand', { adresse: Lernmodus.adresse() });
+  const netze = useNetze('leser');
   const schalten = (wahl: 'aus' | 'an') => wahl === 'an'
     ? Lernmodus.start().catch((error: Error) => Alert.alert('Lern-Modus startet nicht', error.message))
     : Lernmodus.stop();
@@ -172,7 +179,26 @@ function Lernen({ titel, colors }: { titel: TextStyle; colors: Colors }) {
       {adresse && <Text selectable style={{ paddingHorizontal: 16, paddingVertical: 8, fontSize: 18, color: colors.text }}>{`https://${adresse}`}</Text>}
       {adresse && <Text selectable style={{ paddingHorizontal: 16, paddingVertical: 4, fontSize: 14, fontFamily: 'monospace', color: colors.text }}>{`Zertifikat ${Lernmodus.fingerabdruck()} …`}</Text>}
       <Text style={{ paddingHorizontal: 16, paddingVertical: 4, fontSize: 12, color: colors.sub }}>Im Chrome am Mac öffnen. Vor dem Wegklicken der Zertifikatswarnung über „Erweitert“: In Chromes Zertifikatsansicht muss der SHA-256-Fingerabdruck so beginnen wie hier. Endet, sobald die App in den Hintergrund geht.</Text>
+      <Text style={titel}>Lesen mit</Text>
+      <Wahl label="Klassisch" detail="ohne Netz" gewaehlt={!netze.some((netz) => netz.aktiv)} onPress={() => setAktivesNetz('leser', null)} colors={colors} />
+      {netze.map((netz) => {
+        const kennzahlen = netz.kennzahlen as Kennzahlen;
+        return (
+          <Wahl key={netz.id} label={`Netz vom ${new Date(netz.zeit).toLocaleString('de-DE', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}${kennzahlen.test ? ' (Test)' : ''}`}
+            detail={zaehlungText(kennzahlen.neu, kennzahlen.fotos)} gewaehlt={netz.aktiv} onPress={() => setAktivesNetz('leser', netz.id)} colors={colors} />
+        );
+      })}
     </>
+  );
+}
+
+function Wahl({ label, detail, gewaehlt, onPress, colors }: { label: string; detail: string; gewaehlt: boolean; onPress: () => void; colors: Colors }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: gewaehlt }}
+      style={{ marginHorizontal: 16, marginVertical: 2, padding: 10, borderRadius: 12, borderWidth: gewaehlt ? 2 : 1, borderColor: gewaehlt ? colors.focus : colors.line, backgroundColor: gewaehlt ? colors.selected : 'transparent' }}>
+      <Text style={{ fontSize: 14, color: colors.text, fontWeight: gewaehlt ? '600' : '400' }}>{label}</Text>
+      <Text style={{ fontSize: 12, color: colors.sub }}>{detail}</Text>
+    </Pressable>
   );
 }
 
@@ -207,3 +233,14 @@ function Kreis({ vormittag, nachmittag }: { vormittag: string; nachmittag: strin
     </Svg>
   );
 }
+
+/**
+ * Neue Fotos seit dem letzten Training, am Menüsymbol und am Reiter „Lernen“. Das Elternteil braucht Platz ohne
+ * Padding: Yoga begrenzt die Pille auf seine Inhaltsbreite, „999+“ bricht sonst um.
+ */
+export const Abzeichen = ({ zahl, colors, lage }: { zahl: number; colors: Colors; lage: { top: number; right: number } }) =>
+  zahl > 0 && (
+    <View style={{ position: 'absolute', ...lage, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, backgroundColor: colors.focus, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ fontSize: 10, fontWeight: '600', color: colors.focusText }}>{zahl > 999 ? '999+' : zahl}</Text>
+    </View>
+  );

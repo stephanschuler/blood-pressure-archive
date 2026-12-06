@@ -68,6 +68,11 @@ Messung. Jeder Messpunkt besteht aus:
   Chrome am Mac öffnet dort die Trainingsseite. Der Modus läuft nur, solange die App im
   Vordergrund ist, und hält solange den Bildschirm an.
 - **Kopplung:** Die Seite zeigt einen Code aus 6 Zeichen, das Handy fragt „Bist das du?“. Erst nach
+  oder weniger gelesene Werte liefert als das bisherige Lesen. Übernommen wird erst auf Tipp.
+- **Zurückschalten:** Die Seite „Lernen“ listet die Netze mit Datum und Kennzahlen; jedes davon
+  oder „Klassisch“ (ohne Netz) lässt sich wieder wählen. Aufbewahrt werden das aktive und die
+  fünf neuesten; sie gehen in die Datensicherung, werden beim Einspielen aber nicht übernommen.
+- **Hinweis auf neue Fotos:** Ab einem Foto seit dem letzten Training zeigen Menü und Reiter
 
 ### Datenschutz
 

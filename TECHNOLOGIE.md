@@ -523,6 +523,8 @@ außer Seitendateien und Kopplung, noch vor dem Lesen des Körpers: ohne Sitzung
 | `GET /info`                               | Version der App                                              |
 | `GET /fotos/index`                        | JSON je Foto: `id`, Zeit, Werte, Größe                       |
 | `GET /fotos/batch?ab=<id>`                | Fotos ab `id` bis 16 MiB als `multipart/form-data`           |
+| `GET /netze/leser`, `GET /netze/leser/aktiv` | Netze ohne Gewichte; Gewichte des aktiven                 |
+| `PUT /netze/leser`                        | neues Netz samt Kennzahlen vorschlagen                       |
 
 ### Fotos zur Trainingsseite
 
@@ -535,6 +537,21 @@ außer Seitendateien und Kopplung, noch vor dem Lesen des Körpers: ohne Sitzung
   schreibt mit Rollback-Journal. Deshalb `OPEN_READONLY` (rollt kein Journal zurück) und ein leerer
   Fehler-Handler — Androids Standard löscht die Datei bei vermuteter Beschädigung. Ein Stapel
   während einer Aufnahme kann scheitern; der nächste Abgleich holt nach.
+### Netze
+
+- **Tabelle `netz` in der Hauptdatenbank:** Art, Trainingszeit, höchste verwendete `foto.id`,
+  Kennzahlen, Versionen, Gewichte, aktiv (höchstens eins je Art). Je Art bleiben das aktive und die
+  5 neuesten. Sie gehen in die Datensicherung, je Netz 0,5 MB: so bleibt sie unter der
+  25-MB-Grenze des Google-Backups. `einspielen()` übernimmt keine Netze.
+- **Prüfung vor der Übernahme:** Die Seite hält 20 % der Fotos per Hash der Aufnahmezeit zurück,
+  bei jedem Training dieselben, und misst dort klassisch, aktives und neues Netz (gelesen,
+  richtig, falsch, still falsch). Das Handy misst nicht nach (kostete etwa 15 min), es prüft die
+  Kennzahlen: still falsch nicht mehr **und** gelesen nicht weniger als das aktive Netz, ohne Netz
+  als klassisch. Eine Verletzung warnt rot, Übernehmen bleibt möglich; gespeichert wird erst auf
+  Tipp.
+- **Neue Fotos zählen** über `foto.id` größer als die höchste, die ein Netz verwendet hat, nicht
+  über Zeiten: ein Archivfoto trägt eine alte EXIF-Zeit.
+
 ## Lokal auf dem Mac
 
 - Docker Desktop mit Rosetta-Emulation für amd64

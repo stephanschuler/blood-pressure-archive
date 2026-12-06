@@ -287,6 +287,83 @@ test.each([
   expect(modul.koppeln).toHaveBeenCalledWith('K7MPX2', false);
 });
 
+const lernmodus = Lernmodus as typeof Lernmodus & { antworten: jest.Mock; ausloesen: (name: string, wert: unknown) => void };
+// toEqual auf 0,5 MB braucht Sekunden
+const gleich = (actual: Uint8Array, expected: Uint8Array) => Buffer.from(actual).equals(Buffer.from(expected));
+/** Gewichte im Format 1, alle 0. */
+const GEWICHTE = (() => { const bytes = new Uint8Array(489_520); bytes[0] = 1; return bytes; })();
+const netzSenden = async (id: string, kopf: object, gewichte = GEWICHTE) => {
+  (File as unknown as jest.Mock).mockImplementationOnce(() => ({ bytes: async () => gewichte }));
+  await act(async () => lernmodus.ausloesen('onAnfrage', { id, method: 'PUT', path: '/netze/leser', query: null, headers: { 'x-netz': JSON.stringify(kopf) }, datei: 'file:///cache/anfrage.tmp' }));
+  await waitFor(() => expect(lernmodus.antworten).toHaveBeenCalledWith(id, expect.anything()));
+  return lernmodus.antworten.mock.calls.find(([anfrageId]) => anfrageId === id)![1];
+};
+const zaehlung = (gelesen: number, stillFalsch: number) => ({ gelesen, richtig: gelesen - stillFalsch, falsch: stillFalsch, stillFalsch });
+const begleitdaten = (stillFalsch: number) => ({ zeit: '2026-12-04T10:00:00.000Z', bis: 0, kennzahlen: { fotos: 300, klassisch: zaehlung(280, 2), aktiv: null, neu: zaehlung(285, stillFalsch), test: true } });
+
+test('Netz empfangen: Modal mit Kennzahlen, Übernehmen macht es aktiv, Seite „Lernen“ schaltet zurück', async () => {
+  await render(<App />);
+  expect(await netzSenden('n1', begleitdaten(1))).toEqual({ status: 202, json: '{"grund":null}' });
+  expect(screen.getByText('Netz empfangen')).toBeOnTheScreen();
+  expect(screen.getByText('gelesen 285 von 300 · still falsch 1')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Übernehmen' }));
+  expect(screen.queryByText('Netz empfangen')).toBeNull();
+  const [netz] = datenbank.listNetze(globalThis.testDb, 'leser');
+  expect(netz).toMatchObject({ aktiv: true, bis: 0, format: 1, app: 'Entwicklung' });
+  expect(gleich(datenbank.getAktivesNetz(globalThis.testDb, 'leser')!.gewichte, GEWICHTE)).toBe(true);
+
+  await fireEvent.press(screen.getByLabelText('Menü'));
+  await fireEvent.press(screen.getByRole('tab', { name: 'Lernen' }));
+  expect(screen.getByRole('button', { name: /^Netz vom 4\.12\.2026.*\(Test\)$/, selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Klassisch' }));
+  expect(screen.getByRole('button', { name: 'Klassisch', selected: true })).toBeOnTheScreen();
+  expect(datenbank.getAktivesNetz(globalThis.testDb, 'leser')).toBeNull();
+});
+
+test('neue Fotos seit dem Training: Zahl am Menü und am Reiter „Lernen“, Menü öffnet wie gewohnt; ein Netz bis zum letzten Foto nimmt sie weg', async () => {
+  for (const zeit of ['2026-12-01T07:00:00Z', '2026-12-02T07:00:00Z']) db.insertFoto({ zeit, sys: null, dia: null, puls: null, jpeg: new Uint8Array([0xff, 0xd8]) });
+  await render(<App />);
+  expect(screen.getByHintText('2 neue Fotos zum Lernen')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByLabelText('Menü'));
+  expect(screen.getByRole('tab', { name: 'Lernen', selected: false })).toBeOnTheScreen();
+  expect(screen.getAllByHintText('2 neue Fotos zum Lernen')).toHaveLength(2);
+  expect(screen.getByLabelText('2 Fotos zum Nachlernen')).toBeOnTheScreen();
+  await netzSenden('n4', { ...begleitdaten(1), bis: 2 });
+  await fireEvent.press(screen.getByRole('button', { name: 'Übernehmen' }));
+  expect(screen.queryByHintText(/neue Fotos/)).toBeNull();
+});
+
+test('Netz empfangen: verletzte Regel warnt, Übernehmen bleibt möglich', async () => {
+  await render(<App />);
+  expect(await netzSenden('n2', begleitdaten(3))).toEqual({ status: 202, json: '{"grund":"Mehr still falsch als das klassische Lesen: 3 statt 2."}' });
+  expect(screen.getByText('Schlechter als bisher: Mehr still falsch als das klassische Lesen: 3 statt 2.')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Übernehmen' })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Verwerfen' }));
+  expect(screen.queryByText('Netz empfangen')).toBeNull();
+  expect(datenbank.listNetze(globalThis.testDb, 'leser')).toEqual([]);
+});
+
+test('Netz empfangen: falsches Format ist 422 ohne Modal', async () => {
+  await render(<App />);
+  const antwort = await netzSenden('n3', begleitdaten(1), new Uint8Array(8));
+  expect(antwort.status).toBe(422);
+  expect(JSON.parse(antwort.json).fehler).toMatch(/expected 489520 bytes/);
+  expect(screen.queryByText('Netz empfangen')).toBeNull();
+});
+
+test('aktives Netz holen: ohne 204, sonst Gewichte als Datei', async () => {
+  await render(<App />);
+  lernmodus.ausloesen('onAnfrage', { id: 'a1', method: 'GET', path: '/netze/leser/aktiv', query: null, headers: {}, datei: null });
+  await waitFor(() => expect(lernmodus.antworten).toHaveBeenCalledWith('a1', { status: 204 }));
+  const id = datenbank.insertNetz(globalThis.testDb, { ...begleitdaten(1), art: 'leser', app: 'x', format: 1, gewichte: GEWICHTE });
+  datenbank.setAktivesNetz(globalThis.testDb, 'leser', id);
+  const write = jest.fn();
+  (File as unknown as jest.Mock).mockImplementationOnce((_, name) => ({ uri: `file:///cache/${name}`, create: jest.fn(), write }));
+  lernmodus.ausloesen('onAnfrage', { id: 'a2', method: 'GET', path: '/netze/leser/aktiv', query: null, headers: {}, datei: null });
+  await waitFor(() => expect(lernmodus.antworten).toHaveBeenCalledWith('a2', { status: 200, datei: `file:///cache/netz-${id}.bin` }));
+  expect(gleich(write.mock.calls[0][0], GEWICHTE)).toBe(true);
+});
+
 /** Zurück-Taste nachbilden: angemeldete Handler abfangen, den zuletzt angemeldeten auslösen. */
 type BackHandlerFn = Parameters<typeof BackHandler.addEventListener>[1];
 

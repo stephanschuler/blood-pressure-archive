@@ -50,7 +50,8 @@ export async function abgleichen(holen: typeof fetch, ablage: Ablage, fortschrit
   return { index, geladen: gesamt, bytes, entfernt };
 }
 
-async function abrufen(holen: typeof fetch, pfad: string) {
+/** Wirft bei jedem Status außer 200. */
+export async function abrufen(holen: typeof fetch, pfad: string) {
   const response = await holen(pfad);
   if (response.status !== 200) throw new Error(`${pfad}: HTTP ${response.status}`);
   return response;

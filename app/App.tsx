@@ -8,17 +8,19 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import Lernmodus from './modules/lernmodus';
 
 import { parseAuswahl, type Auswahl } from './src/auswertung';
-import { deleteMesspunkt, einspielen, getSetting, insertMesspunkt, listMessungen, migrate, setSetting, sichern, updateMesspunkt, zaehlen, zaehlenFotos, type Messung } from './src/db';
+import { deleteMesspunkt, einspielen, getSetting, insertMesspunkt, listMessungen, migrate, setSetting, sichern, updateMesspunkt, useFotosUndNetze, zaehlen, zaehlenFotos, zaehlenNeueFotos, type Messung } from './src/db';
 import { bericht } from './src/bericht';
 import { dateiOeffnen, dateiname, inOrdnerSpeichern, pdf, teilen } from './src/datensicherung';
 import type { Values } from './src/erkennung/segments';
 import { exportiert as exportWert, parseFormat, parseZiel, type Format, type Ziel } from './src/export';
 import { importPhotos, pendingPhotos, takePhoto } from './src/foto';
 import { verbinden } from './src/lernmodus';
+import { regelVerletzt, zaehlungText } from './src/netze';
+import { uebernehmen, useNetze, useVorschlag, vorschlagen } from './src/netzwahl';
 import { parseRaster, type Raster } from './src/raster';
 import type { Messpunkt } from './src/messung';
 import { erkennungsfehler, useQueue, type Bilanz, type Meldung, type Offen } from './src/queue';
-import { Seitenleiste, type Eintrag } from './src/seitenleiste';
+import { Abzeichen, Seitenleiste, type Eintrag } from './src/seitenleiste';
 import { Kopf, Startseite } from './src/startseite';
 import { csv, xlsx } from './src/tabelle';
 import { AKZENT_FARBEN, COLORS, parseAkzent, parseTheme, type Akzent, type Colors, type Theme } from './src/theme';
@@ -36,6 +38,7 @@ export default function App() {
       <Main />
       {/* neben Main: Ein Wechsel zwischen dessen Ansichten verlöre sonst den Code */}
       <Kopplung />
+      <Netzvorschlag />
     </SafeAreaProvider>
   );
 }
@@ -57,6 +60,7 @@ function Main() {
   // 'neu': Eingabe von Hand, ohne Foto
   const [bearbeiten, setBearbeiten] = useState<Messpunkt | 'neu' | null>(null);
   const { offen, nr, gesamt, bereit, next, enqueue, meldung, quittieren } = useQueue(() => setMessungen(listMessungen()));
+  useFotosUndNetze();
 
   useEffect(() => {
     pendingPhotos().then((fotos) => fotos.length && enqueue(fotos));
@@ -190,11 +194,13 @@ function Main() {
     );
   }
 
+  const neu = zaehlenNeueFotos();
   return (
     <View style={screen}>
       <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-        <Pressable onPress={() => setMenue(true)} accessibilityRole="button" accessibilityLabel="Menü" style={{ padding: 10, marginLeft: -10 }}>
+        <Pressable onPress={() => setMenue(true)} accessibilityRole="button" accessibilityLabel="Menü" accessibilityHint={neu ? `${neu} neue Fotos zum Lernen` : undefined} style={{ width: 44, height: 44, marginLeft: -10, alignItems: 'center', justifyContent: 'center' }}>
           <Image source={require('./assets/menu.png')} style={{ width: 24, height: 24, tintColor: colors.text }} />
+          <Abzeichen zahl={neu} colors={colors} lage={{ top: 4, right: 4 }} />
         </Pressable>
         <Kopf messungen={messungen} auswahl={auswahl} onAuswahl={waehleAuswahl} colors={colors} />
       </View>
@@ -213,7 +219,7 @@ function Main() {
         <IconButton label="Foto aufnehmen" icon={require('./assets/add-a-photo.png')} onPress={async () => enqueue(await takePhoto())} />
       </View>
       {meldung && <Importmeldung meldung={meldung} onClose={quittieren} unten={insets.bottom + 84} colors={colors} />}
-      <Seitenleiste offen={menue} onClose={() => setMenue(false)} theme={theme} onTheme={waehleTheme} raster={raster} onRaster={waehleRaster} akzent={akzent} onAkzent={waehleAkzent} sicherung={sicherung} format={format} onFormat={waehleFormat} ziel={ziel} onZiel={waehleZiel} onExport={exportieren} exportiert={exportiert} fotos={menue ? zaehlenFotos() : 0} fehler={erkennungsfehler()} colors={colors} />
+      <Seitenleiste offen={menue} onClose={() => setMenue(false)} theme={theme} onTheme={waehleTheme} raster={raster} onRaster={waehleRaster} akzent={akzent} onAkzent={waehleAkzent} sicherung={sicherung} format={format} onFormat={waehleFormat} ziel={ziel} onZiel={waehleZiel} onExport={exportieren} exportiert={exportiert} fotos={menue ? zaehlenFotos() : 0} neu={neu} fehler={erkennungsfehler()} colors={colors} />
       <StatusBar style="auto" />
     </View>
   );
@@ -239,6 +245,48 @@ function Kopplung() {
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
             {knopf('Nein', false)}
             {knopf('Ja', true)}
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/** Die Trainingsseite misst, das Handy prüft nur die Regel; übernommen wird erst auf Tipp. */
+function Netzvorschlag() {
+  const colors = COLORS[useColorScheme() === 'dark' ? 'dark' : 'light'];
+  const vorschlag = useVorschlag();
+  const netze = useNetze('leser');
+  if (!vorschlag) return null;
+  const { fotos, klassisch, aktiv, neu, test } = vorschlag.kennzahlen;
+  // Gegen das jetzt aktive: Es kann sich seit dem Senden auf der Seite „Lernen“ geändert haben.
+  const grund = regelVerletzt(vorschlag.kennzahlen, netze.find((netz) => netz.aktiv)?.id ?? null);
+  const zeile = (label: string, zaehlung: typeof neu) => (
+    <View key={label}>
+      <Text style={{ fontSize: 14, fontWeight: '600', color: colors.text }}>{label}</Text>
+      <Text style={{ fontSize: 14, color: colors.sub }}>{zaehlungText(zaehlung, fotos)}</Text>
+    </View>
+  );
+  const knopf = (label: string, onPress: () => void) => (
+    <Pressable onPress={onPress} accessibilityRole="button" style={{ paddingVertical: 10, paddingHorizontal: 16 }}>
+      <Text style={{ fontSize: 14, fontWeight: '600', color: colors.focus }}>{label}</Text>
+    </Pressable>
+  );
+  return (
+    <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => vorschlagen(null)}>
+      <View style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 24 }}>
+        <View style={{ backgroundColor: colors.bg, borderRadius: 28, padding: 24, gap: 12, elevation: 6 }}>
+          <Text style={{ fontSize: 24, color: colors.text }}>Netz empfangen</Text>
+          <Text style={{ fontSize: 14, color: colors.sub }}>
+            {`Trainiert am ${zeitpunkt(new Date(vorschlag.zeit))}, geprüft an ${fotos} zurückgehaltenen Fotos.${test ? ' Testnetz: Kennzahlen erfunden.' : ''}`}
+          </Text>
+          {zeile('Klassisch', klassisch)}
+          {aktiv && zeile('Bisher aktives Netz', aktiv)}
+          {zeile('Neues Netz', neu)}
+          {grund && <Text style={{ fontSize: 14, fontWeight: '600', color: colors.up }}>{`Schlechter als bisher: ${grund}`}</Text>}
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+            {knopf('Verwerfen', () => vorschlagen(null))}
+            {knopf('Übernehmen', () => uebernehmen(vorschlag))}
           </View>
         </View>
       </View>

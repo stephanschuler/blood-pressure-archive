@@ -1,4 +1,5 @@
 import { defaultDatabaseDirectory, deserializeDatabaseSync, openDatabaseSync } from 'expo-sqlite';
+import { useSyncExternalStore } from 'react';
 
 import * as d from './datenbank';
 import type { Fotoeintrag, NetzArt, Netzeintrag } from './datenbank';
@@ -9,11 +10,21 @@ export type { Messung } from './messung';
 const db = openDatabaseSync('blutdruck.db');
 db.execSync(`ATTACH DATABASE '${defaultDatabaseDirectory}/fotos.db' AS fotos`);
 
+// Zähler für Fotos und Netze: Fotos kommen auch ohne Render von Main an, etwa als Archivfotos.
+let stand = 0;
+const hoerer = new Set<() => void>();
+const geaendert = () => { stand++; hoerer.forEach((benachrichtigen) => benachrichtigen()); };
+/** Rendert neu nach jedem insertFoto(), insertNetz() und setAktivesNetz(). */
+export const useFotosUndNetze = () => useSyncExternalStore(
+  (benachrichtigen) => { hoerer.add(benachrichtigen); return () => { hoerer.delete(benachrichtigen); }; },
+  () => stand,
+);
+
 export function migrate() {
   d.migrate(db);
   d.migrateFotos(db);
 }
-export const insertFoto = (foto: Fotoeintrag) => d.insertFoto(db, foto);
+export const insertFoto = (foto: Fotoeintrag) => { d.insertFoto(db, foto); geaendert(); };
 export const insertMesspunkt = (p: Omit<Messpunkt, 'id'>) => d.insertMesspunkt(db, p);
 export const hasMesspunkt = (p: Omit<Messpunkt, 'id'>) => d.hasMesspunkt(db, p);
 export const updateMesspunkt = (id: number, p: Omit<Messpunkt, 'id'>) => d.updateMesspunkt(db, id, p);
@@ -24,10 +35,10 @@ export const setSetting = (key: string, value: string) => d.setSetting(db, key, 
 export const zaehlen = () => d.zaehlen(db);
 export const zaehlenFotos = () => d.zaehlenFotos(db);
 export const zaehlenNeueFotos = () => d.zaehlenNeueFotos(db);
-export const insertNetz = (netz: Netzeintrag) => d.insertNetz(db, netz);
+export const insertNetz = (netz: Netzeintrag) => { const id = d.insertNetz(db, netz); geaendert(); return id; };
 export const listNetze = (art: NetzArt) => d.listNetze(db, art);
 export const getAktivesNetz = (art: NetzArt) => d.getAktivesNetz(db, art);
-export const setAktivesNetz = (art: NetzArt, id: number | null) => d.setAktivesNetz(db, art, id);
+export const setAktivesNetz = (art: NetzArt, id: number | null) => { d.setAktivesNetz(db, art, id); geaendert(); };
 export const sichern = () => db.serializeSync();
 
 /** Siehe einspielen() in datenbank.ts; die Sicherung liegt dabei nur im Speicher. */

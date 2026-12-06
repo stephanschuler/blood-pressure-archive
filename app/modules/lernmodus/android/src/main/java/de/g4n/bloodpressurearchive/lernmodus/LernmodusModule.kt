@@ -1,5 +1,6 @@
 package de.g4n.bloodpressurearchive.lernmodus
 
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.Log
 import android.view.WindowManager
@@ -34,6 +35,12 @@ private val MIME = mapOf("html" to "text/html; charset=utf-8", "js" to "text/jav
 // Archivfotos bis 2,7 MB; die Grenze hält nur Unfug vom Speicher fern.
 private const val KOERPER_MAX = 64L * 1024 * 1024
 private const val ZEITLIMIT_S = 120L
+
+// Was exifTime() in src/exif.ts auswertet.
+private val EXIF_ZEIT = listOf(
+  ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME,
+  ExifInterface.TAG_OFFSET_TIME_ORIGINAL, ExifInterface.TAG_OFFSET_TIME,
+)
 
 private val STAPEL_AB = Regex("""ab=(\d{1,18})""")
 
@@ -71,6 +78,11 @@ class LernmodusModule : Module() {
     }
 
     Function("koppeln") { code: String, bestaetigt: Boolean -> kopplung.antworten(code, bestaetigt) }
+
+    Function("exif") { datei: String ->
+      val exif = ExifInterface(checkNotNull(Uri.parse(datei).path) { "Invalid file URI $datei" })
+      EXIF_ZEIT.mapNotNull { tag -> exif.getAttribute(tag)?.let { tag to it } }.toMap()
+    }
 
     // Nur im Vordergrund: Im Hintergrund hielte niemand den Server im Blick.
     OnActivityEntersBackground { stop() }

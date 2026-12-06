@@ -25,6 +25,8 @@ export function migrate() {
   d.migrateFotos(db);
 }
 export const insertFoto = (foto: Fotoeintrag) => { d.insertFoto(db, foto); geaendert(); };
+export const listArchivdateien = () => d.listArchivdateien(db);
+export const messpunkteZu = (zeit: string) => d.messpunkteZu(db, zeit);
 export const insertMesspunkt = (p: Omit<Messpunkt, 'id'>) => d.insertMesspunkt(db, p);
 export const hasMesspunkt = (p: Omit<Messpunkt, 'id'>) => d.hasMesspunkt(db, p);
 export const updateMesspunkt = (id: number, p: Omit<Messpunkt, 'id'>) => d.updateMesspunkt(db, id, p);

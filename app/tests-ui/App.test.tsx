@@ -50,6 +50,7 @@ jest.mock('../modules/lernmodus', () => {
     stop: () => melden(null),
     antworten: jest.fn(),
     koppeln: jest.fn(),
+    exif: jest.fn(),
     ausloesen,
     addListener: (name: string, hoerer: Function) => {
       hoererJeName.set(name, (hoererJeName.get(name) ?? new Set()).add(hoerer));
@@ -362,6 +363,56 @@ test('aktives Netz holen: ohne 204, sonst Gewichte als Datei', async () => {
   lernmodus.ausloesen('onAnfrage', { id: 'a2', method: 'GET', path: '/netze/leser/aktiv', query: null, headers: {}, datei: null });
   await waitFor(() => expect(lernmodus.antworten).toHaveBeenCalledWith('a2', { status: 200, datei: `file:///cache/netz-${id}.bin` }));
   expect(gleich(write.mock.calls[0][0], GEWICHTE)).toBe(true);
+});
+
+test('Archivfotos: Werte aus Tabelle oder Messpunkt, verkleinert wie bei der Aufnahme, zweites Mal schon da; Fortschritt im Dialog', async () => {
+  await render(<App />);
+  const modul = lernmodus as typeof lernmodus & { exif: jest.Mock };
+  modul.exif.mockReturnValue({ DateTimeOriginal: '2025:08:05 08:02:40', OffsetTimeOriginal: '+02:00' });
+  db.insertMesspunkt({ zeit: '2025-08-05T06:02:40.000Z', sys: 128, dia: 85, puls: 64 });
+  const anfrage = async (id: string, method: string, kopf?: object) => {
+    const headers = kopf ? { 'x-foto': JSON.stringify(kopf) } : {};
+    await act(async () => lernmodus.ausloesen('onAnfrage', { id, method, path: '/archiv', query: null, headers, datei: kopf && 'file:///cache/anfrage.tmp' }));
+    await waitFor(() => expect(lernmodus.antworten).toHaveBeenCalledWith(id, expect.anything()));
+    return lernmodus.antworten.mock.calls.find(([anfrageId]) => anfrageId === id)![1];
+  };
+  expect(await anfrage('h1', 'PUT', { datei: 'a.jpg', nr: 1, gesamt: 4 })).toEqual({ status: 201, json: '{"quelle":"messpunkt"}' });
+  expect(screen.getByText('Archivfotos kommen an: 1 von 4')).toBeOnTheScreen();
+  expect(foto.jpeg).toHaveBeenCalledWith({ uri: 'file:///cache/anfrage.tmp', zeit: new Date('2025-08-05T06:02:40Z'), zeitAngenommen: false, temporaer: false });
+  expect(modul.exif).toHaveBeenCalledWith('file:///cache/anfrage.tmp');
+  expect(await anfrage('h2', 'PUT', { datei: 'b.jpg', nr: 2, gesamt: 4, werte: [130, 90, 70] })).toEqual({ status: 201, json: '{"quelle":"tabelle"}' });
+  // ohne Render von Main, Menü zu
+  expect(screen.getByHintText('2 neue Fotos zum Lernen')).toBeOnTheScreen();
+  modul.exif.mockReturnValue({});
+  expect(await anfrage('h3', 'PUT', { datei: 'c.jpg', nr: 3, gesamt: 4 })).toEqual({ status: 422, json: '{"fehler":"no EXIF time"}' });
+  expect(await anfrage('h4', 'PUT', { datei: 'a.jpg', nr: 4, gesamt: 4 })).toEqual({ status: 200, json: '{"schonDa":true}' });
+  expect(await anfrage('h5', 'GET')).toEqual({ status: 200, json: '["a.jpg","b.jpg"]' });
+  expect(globalThis.testDb.getAllSync('SELECT zeit, sys, dia, puls, datei FROM fotos.foto ORDER BY id')).toEqual([
+    { zeit: '2025-08-05T06:02:40.000Z', sys: 128, dia: 85, puls: 64, datei: 'a.jpg' },
+    { zeit: '2025-08-05T06:02:40.000Z', sys: 130, dia: 90, puls: 70, datei: 'b.jpg' },
+  ]);
+  expect(screen.getByText('Archivfotos übernommen: 4 von 4')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'OK' }));
+  expect(screen.queryByText(/^Archivfotos/)).toBeNull();
+});
+
+test('Archiv-Fortschritt: Ausblenden hält bis zum Ende des Laufs, ein neuer Lauf zeigt ihn wieder', async () => {
+  await render(<App />);
+  (lernmodus as typeof lernmodus & { exif: jest.Mock }).exif.mockReturnValue({ DateTimeOriginal: '2025:08:05 08:02:40' });
+  const archivfoto = (nummer: number, gesamt: number) => act(async () => lernmodus.ausloesen('onAnfrage', {
+    id: `p${nummer}`, method: 'PUT', path: '/archiv', query: null, datei: 'file:///cache/anfrage.tmp',
+    headers: { 'x-foto': JSON.stringify({ datei: `${gesamt}-${nummer}.jpg`, nr: nummer, gesamt }) },
+  }));
+  await archivfoto(1, 3);
+  expect(screen.getByText('Archivfotos kommen an: 1 von 3')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Ausblenden' }));
+  await archivfoto(2, 3);
+  expect(screen.queryByText(/^Archivfotos/)).toBeNull();
+  await archivfoto(3, 3);
+  expect(screen.getByText('Archivfotos übernommen: 3 von 3')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'OK' }));
+  await archivfoto(1, 2);
+  expect(screen.getByText('Archivfotos kommen an: 1 von 2')).toBeOnTheScreen();
 });
 
 /** Zurück-Taste nachbilden: angemeldete Handler abfangen, den zuletzt angemeldeten auslösen. */

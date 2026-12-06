@@ -55,6 +55,9 @@ export const FOTO_MIGRATIONS = [
      puls INTEGER,
      jpeg BLOB NOT NULL       -- wie die Erkennung es sieht: lange Seite 1200 px
    )`,
+  // Dateiname eines hochgeladenen Archivfotos; sonst leer. Eindeutig: Ein Upload lässt sich wiederholen.
+  `ALTER TABLE fotos.foto ADD COLUMN datei TEXT;
+   CREATE UNIQUE INDEX fotos.foto_datei ON foto (datei)`,
 ];
 
 function migrieren(db: Sql, schema: string, migrations: string[], upTo: number) {
@@ -71,15 +74,28 @@ export const migrate = (db: Sql, upTo = MIGRATIONS.length) => migrieren(db, 'mai
 /** Verlangt das angehängte Schema fotos. */
 export const migrateFotos = (db: Sql) => migrieren(db, 'fotos', FOTO_MIGRATIONS, FOTO_MIGRATIONS.length);
 
-export type Fotoeintrag = { zeit: string; sys: number | null; dia: number | null; puls: number | null; jpeg: Uint8Array };
+export type Fotoeintrag = { zeit: string; sys: number | null; dia: number | null; puls: number | null; jpeg: Uint8Array; datei?: string };
 
+// id über jedem netz.bis: Das Google-Backup stellt die Netze wieder her, fotos.db nicht. Fingen die
+// IDs wieder bei 1 an, gälten neue Fotos bis zum alten bis als schon gelernt (zaehlenNeueFotos()).
 export function insertFoto(db: Sql, foto: Fotoeintrag) {
-  db.runSync('INSERT INTO fotos.foto (zeit, sys, dia, puls, jpeg) VALUES (?, ?, ?, ?, ?)', foto.zeit, foto.sys, foto.dia, foto.puls, foto.jpeg);
+  db.runSync(`INSERT INTO fotos.foto (id, zeit, sys, dia, puls, jpeg, datei) VALUES (
+      MAX((SELECT COALESCE(MAX(id), 0) FROM fotos.foto), (SELECT COALESCE(MAX(bis), 0) FROM netz)) + 1, ?, ?, ?, ?, ?, ?)`,
+    foto.zeit, foto.sys, foto.dia, foto.puls, foto.jpeg, foto.datei ?? null);
+}
+
+/** Dateinamen der hochgeladenen Archivfotos. */
+export function listArchivdateien(db: Sql): string[] {
+  return db.getAllSync<{ datei: string }>('SELECT datei FROM fotos.foto WHERE datei IS NOT NULL').map((zeile) => zeile.datei);
 }
 
 /** Legt nichts an, wenn derselbe Messpunkt schon existiert: ein Foto lässt sich mehrfach importieren. */
 export function insertMesspunkt(db: Sql, p: Omit<Messpunkt, 'id'>) {
   db.runSync('INSERT OR IGNORE INTO messpunkt (zeit, sys, dia, puls) VALUES (?, ?, ?, ?)', p.zeit, p.sys, p.dia, p.puls);
+}
+
+export function messpunkteZu(db: Sql, zeit: string): Pick<Messpunkt, 'sys' | 'dia' | 'puls'>[] {
+  return db.getAllSync('SELECT sys, dia, puls FROM messpunkt WHERE zeit = ?', zeit);
 }
 
 export function hasMesspunkt(db: Sql, p: Omit<Messpunkt, 'id'>): boolean {

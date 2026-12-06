@@ -1,4 +1,5 @@
 // Dünn halten: jede Änderung hier kostet einen APK-Build. Logik gehört in getestete Module.
+import { hochladen, tabellenLesen } from './archiv';
 import { abgleichen, opfs } from './fotos';
 import { kopplungscode } from './kopplung';
 import { holen, senden, testBegleitdaten } from './netze';
@@ -73,6 +74,31 @@ async function verbindung() {
   });
 }
 
+function archiv() {
+  const knopf = document.getElementById('hochladen') as HTMLButtonElement;
+  const stand = document.getElementById('archivstand')!;
+  const eingabe = (id: string) => [...(document.getElementById(id) as HTMLInputElement).files ?? []];
+  knopf.onclick = async () => {
+    knopf.disabled = true;
+    const start = performance.now();
+    await pruefen('archiv', 'Archiv', async () => {
+      const fotos = eingabe('archivordner');
+      if (!fotos.length) return [false, 'erst den Ordner wählen'];
+      // Wie tools/training.ts: Die Handerfassung überschreibt die übrigen Tabellen.
+      const tabellen = eingabe('tabellen').sort((first, second) => Number(first.name === 'handerfassung.csv') - Number(second.name === 'handerfassung.csv'));
+      const labels = tabellenLesen(await Promise.all(tabellen.map((tabelle) => tabelle.text())));
+      const max = Number((document.getElementById('hoechstens') as HTMLInputElement).value) || Infinity;
+      const bilanz = await hochladen(fetch, fotos, labels, max, (hochgeladen, gesamt) => (stand.textContent = `${hochgeladen} von ${gesamt} hochgeladen`));
+      const neu = bilanz.tabelle + bilanz.unlesbar + bilanz.messpunkt + bilanz.keine;
+      const seconds = ((performance.now() - start) / 1000).toFixed(1);
+      return [!bilanz.abgelehnt.length, `${neu} neu (Werte aus Tabelle ${bilanz.tabelle}, unlesbar ${bilanz.unlesbar}, `
+        + `aus Messpunkt ${bilanz.messpunkt}, ohne ${bilanz.keine}), ${bilanz.schonDa} schon da, ${bilanz.offen} noch offen, ${seconds} s${bilanz.abgelehnt.length ? `; abgelehnt: ${bilanz.abgelehnt.join('; ')}` : ''}`];
+    });
+    stand.textContent = '';
+    knopf.disabled = false;
+  };
+}
+
 function fotos() {
   const knopf = document.getElementById('abgleichen') as HTMLButtonElement;
   const stand = document.getElementById('stand')!;
@@ -110,5 +136,6 @@ function netze() {
 
 voraussetzungen();
 verbindung();
+archiv();
 fotos();
 netze();

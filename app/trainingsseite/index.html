@@ -10,6 +10,12 @@
 <h2>Verbindung zum Handy</h2>
 <p id="code" style="font: 1.5rem monospace"></p>
 <ul id="verbindung"></ul>
+<h2>Archiv hochladen</h2>
+<p>Ordner mit den Fotos: <input type="file" id="archivordner" webkitdirectory></p>
+<p>Tabellen (<code>handerfassung.csv</code> geht vor): <input type="file" id="tabellen" multiple accept=".csv"></p>
+<p>Höchstens <input type="number" id="hoechstens" value="10" min="1" style="width: 5em"> Fotos (leer: alle)
+<button id="hochladen">Hochladen</button> <span id="archivstand"></span></p>
+<ul id="archiv"></ul>
 <h2>Fotos</h2>
 <button id="abgleichen">Fotos abgleichen</button> <span id="stand"></span>
 <ul id="fotos"></ul>

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { FOTO_MIGRATIONS, MIGRATIONS, deleteMesspunkt, einspielen, getAktivesNetz, getSetting, hasMesspunkt, insertFoto, insertMesspunkt, insertNetz, listMessungen, listNetze, migrate, migrateFotos, setAktivesNetz, setSetting, updateMesspunkt, zaehlen, zaehlenFotos, zaehlenNeueFotos, type Netzeintrag } from '../src/datenbank';
+import { FOTO_MIGRATIONS, MIGRATIONS, deleteMesspunkt, listArchivdateien, messpunkteZu, einspielen, getAktivesNetz, getSetting, hasMesspunkt, insertFoto, insertMesspunkt, insertNetz, listMessungen, listNetze, migrate, migrateFotos, setAktivesNetz, setSetting, updateMesspunkt, zaehlen, zaehlenFotos, zaehlenNeueFotos, type Netzeintrag } from '../src/datenbank';
 import { memoryDb } from './sqlite';
 
 const version = (db: ReturnType<typeof memoryDb>) => db.getFirstSync<{ user_version: number }>('PRAGMA user_version')!.user_version;
@@ -137,6 +137,30 @@ test('Fotos: eigenes Schema mit eigenem Migrationsstand, Bytes unverändert, nic
   assert.equal(db.getFirstSync("SELECT 1 FROM main.sqlite_master WHERE name = 'foto'"), null);
 });
 
+test('Archivfotos: Dateiname eindeutig, Fotos ohne Dateinamen beliebig viele', () => {
+  const db = memoryDb();
+  migrate(db);
+  migrateFotos(db);
+  const foto = { zeit: '2025-08-05T06:02:40.000Z', sys: null, dia: null, puls: null, jpeg: new Uint8Array([0xff, 0xd8]) };
+  insertFoto(db, foto);
+  insertFoto(db, foto);
+  insertFoto(db, { ...foto, datei: '20250805_080240.jpg' });
+  assert.throws(() => insertFoto(db, { ...foto, datei: '20250805_080240.jpg' }), /UNIQUE/);
+  assert.deepEqual(listArchivdateien(db), ['20250805_080240.jpg']);
+  assert.equal(zaehlenFotos(db), 3);
+});
+
+test('messpunkteZu: alle Messpunkte genau dieser Zeit', () => {
+  const db = memoryDb();
+  migrate(db);
+  const zeit = '2025-08-05T06:02:40.000Z';
+  insertMesspunkt(db, { zeit, sys: 128, dia: 85, puls: 64 });
+  insertMesspunkt(db, { zeit: '2025-08-05T06:02:41.000Z', sys: 130, dia: 85, puls: 64 });
+  assert.deepEqual(messpunkteZu(db, zeit).map((punkt) => ({ ...punkt })), [{ sys: 128, dia: 85, puls: 64 }]);
+  insertMesspunkt(db, { zeit, sys: 131, dia: 86, puls: 64 });
+  assert.equal(messpunkteZu(db, zeit).length, 2);
+});
+
 const netz = (bis: number): Netzeintrag => ({
   art: 'leser', zeit: '2026-12-01T07:00:00.000Z', bis, kennzahlen: { gelesen: 470, still_falsch: 1 }, app: '1.0', format: 1, gewichte: new Uint8Array([bis, 2, 3]),
 });
@@ -178,6 +202,15 @@ test('neue Fotos: höher als das höchste bis aller Netze, ohne Netz alle', () =
   assert.equal(zaehlenNeueFotos(db), 4);
   insertNetz(db, netz(3));
   insertNetz(db, netz(1));
+  assert.equal(zaehlenNeueFotos(db), 1);
+});
+
+test('neue Fotos nach Wiederherstellung: Netze mit hohem bis, leere Fotodatei, das neue Foto zählt als neu', () => {
+  const db = memoryDb();
+  migrate(db);
+  migrateFotos(db);
+  insertNetz(db, netz(1500));
+  insertFoto(db, { zeit: '2026-12-01T07:00:00.000Z', sys: null, dia: null, puls: null, jpeg: new Uint8Array([0xff, 0xd8]) });
   assert.equal(zaehlenNeueFotos(db), 1);
 });
 

@@ -20,6 +20,8 @@ declare class Lernmodus extends NativeModule<{ onZustand(zustand: Zustand): void
   stop(): void;
   /** Ohne Aufruf wartet die Anfrage bis zum Zeitlimit in Kotlin (120 s). */
   antworten(id: string, antwort: Antwort): void;
+  /** Zeit-Tags für exifTime() (src/exif.ts); fehlende Tags fehlen. */
+  exif(datei: string): Record<string, string>;
   /** Gilt nur für die offene Kopplung mit diesem Code. */
   koppeln(code: string, bestaetigt: boolean): void;
 }

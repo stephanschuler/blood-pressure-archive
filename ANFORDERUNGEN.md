@@ -73,6 +73,9 @@ Messung. Jeder Messpunkt besteht aus:
   oder „Klassisch“ (ohne Netz) lässt sich wieder wählen. Aufbewahrt werden das aktive und die
   fünf neuesten; sie gehen in die Datensicherung, werden beim Einspielen aber nicht übernommen.
 - **Hinweis auf neue Fotos:** Ab einem Foto seit dem letzten Training zeigen Menü und Reiter
+  „Lernen“ die Zahl der neuen Fotos.
+- **Archivfotos hochladen:** Die Seite lädt einen Ordner mit Fotos samt den Erfassungstabellen
+  aufs Handy; Werte aus den Tabellen gehen vor, sonst ein Messpunkt derselben Aufnahmezeit. Die
 
 ### Datenschutz
 

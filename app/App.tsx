@@ -14,7 +14,7 @@ import { dateiOeffnen, dateiname, inOrdnerSpeichern, pdf, teilen } from './src/d
 import type { Values } from './src/erkennung/segments';
 import { exportiert as exportWert, parseFormat, parseZiel, type Format, type Ziel } from './src/export';
 import { importPhotos, pendingPhotos, takePhoto } from './src/foto';
-import { verbinden } from './src/lernmodus';
+import { archivstandAusblenden, useArchivstand, verbinden } from './src/lernmodus';
 import { regelVerletzt, zaehlungText } from './src/netze';
 import { uebernehmen, useNetze, useVorschlag, vorschlagen } from './src/netzwahl';
 import { parseRaster, type Raster } from './src/raster';
@@ -39,6 +39,7 @@ export default function App() {
       {/* neben Main: Ein Wechsel zwischen dessen Ansichten verlöre sonst den Code */}
       <Kopplung />
       <Netzvorschlag />
+      <Archivfortschritt />
     </SafeAreaProvider>
   );
 }
@@ -291,6 +292,31 @@ function Netzvorschlag() {
         </View>
       </View>
     </Modal>
+  );
+}
+
+// Kein Modal: Der Upload läuft Minuten, die App bleibt währenddessen bedienbar.
+function Archivfortschritt() {
+  const colors = COLORS[useColorScheme() === 'dark' ? 'dark' : 'light'];
+  const insets = useSafeAreaInsets();
+  const stand = useArchivstand();
+  if (!stand) return null;
+  const fertig = stand.nr === stand.gesamt;
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={{
+        position: 'absolute', left: 12, right: 12, top: insets.top + 60, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10,
+        paddingVertical: 6, paddingLeft: 16, paddingRight: 8, borderRadius: 4, backgroundColor: colors.tooltip, elevation: 6,
+      }}
+    >
+      <Text style={{ flex: 1, color: colors.tooltipText, fontSize: 14 }}>
+        {`${fertig ? 'Archivfotos übernommen' : 'Archivfotos kommen an'}: ${stand.nr} von ${stand.gesamt}`}
+      </Text>
+      <Pressable onPress={archivstandAusblenden} accessibilityRole="button" style={{ padding: 8 }}>
+        <Text style={{ color: colors.tooltipAction, fontSize: 14, fontWeight: '600' }}>{fertig ? 'OK' : 'Ausblenden'}</Text>
+      </Pressable>
+    </View>
   );
 }
 

@@ -10,7 +10,7 @@ SEED    ?= 0
 LAN_IP  ?= $(shell ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null)
 export LAN_IP
 
-.PHONY: help images install icons signatur apk serve-apk lan-ip typecheck test test-kotlin test-archiv klein hermes training gpu-abgleich
+.PHONY: help images install icons signatur apk serve-apk lan-ip typecheck test test-kotlin test-archiv klein hermes training nachlernen gpu-abgleich
 
 help: ## Befehle anzeigen
 	@awk -F':.*## ' '/^[a-z-]+:.*## / { printf "  make %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -73,3 +73,6 @@ training: test-archiv ## Ziffernleser in TypeScript am Archiv trainieren und mes
 	  && for i in $$(seq 0 $$(($(PARTS) - 1))); do \
 	       npx --yes tsx tools/zellen.ts /work/$(OUT)/klein $$i $(PARTS) /work/$(OUT)/zellen & done; wait'
 	$(NODE) npx --yes tsx tools/training.ts $(SEED)
+
+nachlernen: ## Fotos der App aus daten/fotos.db (Download der Trainingsseite) nach daten/nachlernen/, ohne Archivfotos
+	$(OCR) python nachlernen.py

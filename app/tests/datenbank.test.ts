@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { FOTO_MIGRATIONS, MIGRATIONS, deleteMesspunkt, einspielen, getSetting, hasMesspunkt, insertFoto, insertMesspunkt, listMessungen, migrate, migrateFotos, setSetting, updateMesspunkt, zaehlen, zaehlenFotos } from '../src/datenbank';
+import { FOTO_MIGRATIONS, MIGRATIONS, deleteMesspunkt, einspielen, getAktivesNetz, getSetting, hasMesspunkt, insertFoto, insertMesspunkt, insertNetz, listMessungen, listNetze, migrate, migrateFotos, setAktivesNetz, setSetting, updateMesspunkt, zaehlen, zaehlenFotos, zaehlenNeueFotos, type Netzeintrag } from '../src/datenbank';
 import { memoryDb } from './sqlite';
 
 const version = (db: ReturnType<typeof memoryDb>) => db.getFirstSync<{ user_version: number }>('PRAGMA user_version')!.user_version;
@@ -135,4 +135,59 @@ test('Fotos: eigenes Schema mit eigenem Migrationsstand, Bytes unverändert, nic
   assert.equal(zaehlenFotos(db), 2);
   assert.deepEqual(new Uint8Array(fotos[0].jpeg), jpeg);
   assert.equal(db.getFirstSync("SELECT 1 FROM main.sqlite_master WHERE name = 'foto'"), null);
+});
+
+const netz = (bis: number): Netzeintrag => ({
+  art: 'leser', zeit: '2026-12-01T07:00:00.000Z', bis, kennzahlen: { gelesen: 470, still_falsch: 1 }, app: '1.0', format: 1, gewichte: new Uint8Array([bis, 2, 3]),
+});
+
+test('Netze: neu ist nicht aktiv, höchstens eins aktiv, zurück auf klassisch', () => {
+  const db = memoryDb();
+  migrate(db);
+  const erstes = insertNetz(db, netz(10));
+  const zweites = insertNetz(db, netz(20));
+  assert.equal(getAktivesNetz(db, 'leser'), null);
+  setAktivesNetz(db, 'leser', erstes);
+  setAktivesNetz(db, 'leser', zweites);
+  const aktiv = getAktivesNetz(db, 'leser')!;
+  assert.equal(aktiv.id, zweites);
+  assert.deepEqual(aktiv.kennzahlen, { gelesen: 470, still_falsch: 1 });
+  assert.deepEqual(new Uint8Array(aktiv.gewichte), new Uint8Array([20, 2, 3]));
+  assert.deepEqual(listNetze(db, 'leser').map((eintrag) => [eintrag.id, eintrag.aktiv]), [[zweites, true], [erstes, false]]);
+  assert.throws(() => db.runSync('UPDATE netz SET aktiv = 1'));
+  setAktivesNetz(db, 'leser', null);
+  assert.equal(getAktivesNetz(db, 'leser'), null);
+});
+
+test('Netze: je Art bleiben das aktive und die letzten fünf', () => {
+  const db = memoryDb();
+  migrate(db);
+  const erstes = insertNetz(db, netz(1));
+  insertNetz(db, netz(2));
+  setAktivesNetz(db, 'leser', erstes);
+  for (let i = 3; i <= 8; i++) insertNetz(db, netz(i));
+  assert.deepEqual(listNetze(db, 'leser').map((eintrag) => eintrag.bis), [8, 7, 6, 5, 4, 1]);
+});
+
+test('neue Fotos: höher als das höchste bis aller Netze, ohne Netz alle', () => {
+  const db = memoryDb();
+  migrate(db);
+  migrateFotos(db);
+  const jpeg = new Uint8Array([0xff, 0xd8]);
+  for (let i = 0; i < 4; i++) insertFoto(db, { zeit: '2020-01-01T07:00:00.000Z', sys: null, dia: null, puls: null, jpeg });
+  assert.equal(zaehlenNeueFotos(db), 4);
+  insertNetz(db, netz(3));
+  insertNetz(db, netz(1));
+  assert.equal(zaehlenNeueFotos(db), 1);
+});
+
+test('Datensicherung einspielen übernimmt keine Netze', () => {
+  const quelle = memoryDb();
+  migrate(quelle);
+  insertNetz(quelle, netz(1));
+  insertMesspunkt(quelle, { zeit: '2026-01-01T07:00:00.000Z', sys: 130, dia: 85, puls: 60 });
+  const ziel = memoryDb();
+  migrate(ziel);
+  assert.deepEqual(einspielen(ziel, quelle), { gelesen: 1, neu: 1 });
+  assert.deepEqual(listNetze(ziel, 'leser'), []);
 });

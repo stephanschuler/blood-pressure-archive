@@ -1,7 +1,7 @@
 import { defaultDatabaseDirectory, deserializeDatabaseSync, openDatabaseSync } from 'expo-sqlite';
 
 import * as d from './datenbank';
-import type { Fotoeintrag } from './datenbank';
+import type { Fotoeintrag, NetzArt, Netzeintrag } from './datenbank';
 import type { Messpunkt } from './messung';
 
 export type { Messung } from './messung';
@@ -23,6 +23,11 @@ export const getSetting = (key: string) => d.getSetting(db, key);
 export const setSetting = (key: string, value: string) => d.setSetting(db, key, value);
 export const zaehlen = () => d.zaehlen(db);
 export const zaehlenFotos = () => d.zaehlenFotos(db);
+export const zaehlenNeueFotos = () => d.zaehlenNeueFotos(db);
+export const insertNetz = (netz: Netzeintrag) => d.insertNetz(db, netz);
+export const listNetze = (art: NetzArt) => d.listNetze(db, art);
+export const getAktivesNetz = (art: NetzArt) => d.getAktivesNetz(db, art);
+export const setAktivesNetz = (art: NetzArt, id: number | null) => d.setAktivesNetz(db, art, id);
 export const sichern = () => db.serializeSync();
 
 /** Siehe einspielen() in datenbank.ts; die Sicherung liegt dabei nur im Speicher. */

@@ -28,6 +28,19 @@ export const MIGRATIONS = [
   // ältere Stände konnten Doppelte enthalten; ohne Aufräumen scheitert der Index beim Start
   `DELETE FROM messpunkt WHERE id NOT IN (SELECT MIN(id) FROM messpunkt GROUP BY zeit, sys, dia, puls);
    CREATE UNIQUE INDEX messpunkt_eindeutig ON messpunkt (zeit, sys, dia, puls)`,
+  // Netze in der Hauptdatei, nicht bei den Fotos: sie sollen mitgesichert werden (~0,5 MB je Netz).
+  `CREATE TABLE netz (
+     id INTEGER PRIMARY KEY,
+     art TEXT NOT NULL,
+     zeit TEXT NOT NULL,      -- Ende des Trainings, ISO 8601, UTC
+     bis INTEGER NOT NULL,    -- höchste im Training verwendete fotos.foto.id
+     kennzahlen TEXT NOT NULL, -- JSON, wie die Trainingsseite sie schickt
+     app TEXT NOT NULL,
+     format INTEGER NOT NULL,
+     gewichte BLOB NOT NULL,
+     aktiv INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE UNIQUE INDEX netz_aktiv ON netz (art) WHERE aktiv`,
 ];
 
 // Fotos zum Nachlernen in eigener Datei, angehängt als Schema fotos: Die Sicherung der Messwerte
@@ -111,6 +124,53 @@ export function einspielen(ziel: Sql, quelle: Sql): { gelesen: number; neu: numb
 /** Messungen, neueste zuerst. */
 export function listMessungen(db: Sql): Messung[] {
   return gruppieren(db.getAllSync<Messpunkt>('SELECT * FROM messpunkt ORDER BY zeit'));
+}
+
+export type NetzArt = 'leser';
+export type Netzeintrag = { art: NetzArt; zeit: string; bis: number; kennzahlen: unknown; app: string; format: number; gewichte: Uint8Array };
+export type Netz = Omit<Netzeintrag, 'gewichte'> & { id: number; aktiv: boolean };
+
+// Über 25 MB sichert das Google-Backup gar nichts mehr.
+const BEHALTEN = 5;
+
+/** Neues Netz, nicht aktiv. Je Art bleiben das aktive und die letzten BEHALTEN; ältere werden gelöscht. */
+export function insertNetz(db: Sql, netz: Netzeintrag): number {
+  let id = 0;
+  db.withTransactionSync(() => {
+    db.runSync('INSERT INTO netz (art, zeit, bis, kennzahlen, app, format, gewichte) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      netz.art, netz.zeit, netz.bis, JSON.stringify(netz.kennzahlen), netz.app, netz.format, netz.gewichte);
+    id = db.getFirstSync<{ id: number }>('SELECT last_insert_rowid() AS id')!.id;
+    db.runSync('DELETE FROM netz WHERE art = ? AND NOT aktiv AND id NOT IN (SELECT id FROM netz WHERE art = ? ORDER BY id DESC LIMIT ?)',
+      netz.art, netz.art, BEHALTEN);
+  });
+  return id;
+}
+
+type NetzZeile = Omit<Netz, 'kennzahlen' | 'aktiv'> & { kennzahlen: string; aktiv: number };
+const alsNetz = ({ kennzahlen, aktiv, ...rest }: NetzZeile): Netz => ({ ...rest, kennzahlen: JSON.parse(kennzahlen), aktiv: aktiv === 1 });
+
+/** Ohne Gewichte, neueste zuerst. */
+export function listNetze(db: Sql, art: NetzArt): Netz[] {
+  return db.getAllSync<NetzZeile>(
+    'SELECT id, art, zeit, bis, kennzahlen, app, format, aktiv FROM netz WHERE art = ? ORDER BY id DESC', art).map(alsNetz);
+}
+
+export function getAktivesNetz(db: Sql, art: NetzArt): (Netz & { gewichte: Uint8Array }) | null {
+  const zeile = db.getFirstSync<NetzZeile & { gewichte: Uint8Array }>('SELECT * FROM netz WHERE art = ? AND aktiv', art);
+  return zeile && { ...alsNetz(zeile), gewichte: zeile.gewichte };
+}
+
+/** null: kein Netz, die App liest klassisch. */
+export function setAktivesNetz(db: Sql, art: NetzArt, id: number | null) {
+  db.withTransactionSync(() => {
+    db.runSync('UPDATE netz SET aktiv = 0 WHERE art = ?', art);
+    if (id !== null) db.runSync('UPDATE netz SET aktiv = 1 WHERE art = ? AND id = ?', art, id);
+  });
+}
+
+/** Fotos, die noch kein Netz gesehen hat. Über foto.id statt Zeit: ein Archivfoto trägt eine alte Aufnahmezeit. */
+export function zaehlenNeueFotos(db: Sql): number {
+  return db.getFirstSync<{ anzahl: number }>('SELECT COUNT(*) AS anzahl FROM fotos.foto WHERE id > (SELECT COALESCE(MAX(bis), 0) FROM netz)')!.anzahl;
 }
 
 export function getSetting(db: Sql, key: string): string | null {

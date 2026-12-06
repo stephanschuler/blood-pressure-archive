@@ -3,8 +3,10 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { createWorkletRuntime, runOnRuntimeAsync, type WorkletRuntime } from 'react-native-worklets';
 
+import { getAktivesNetz, getAktivesNetzFormat } from './db';
 import { decodeJpeg } from './erkennung/image';
-import { readValues, type Reading } from './erkennung/messwerte';
+import { readPhoto, type Netzgewichte, type Reading } from './erkennung/messwerte';
+import { FORMAT } from './erkennung/ziffernleser';
 import { exifTime } from './exif';
 
 // Je Runtime ein eigener Thread: die Erkennung blockiert sonst den JS-Thread und damit die
@@ -82,14 +84,25 @@ export function jpeg(foto: Foto): Promise<Uint8Array> {
   return verkleinerung;
 }
 
+let netz: Netzgewichte | null = null;
+
+// Dasselbe Objekt, solange das Netz aktiv bleibt: Worklets schicken dann die einmal serialisierte Kopie.
+// Ein Netz in anderem Format liest die App klassisch: readPhoto() würfe sonst bei jedem Foto.
+function aktivesNetz(): Netzgewichte | null {
+  const aktiv = getAktivesNetzFormat('leser');
+  if (aktiv?.format !== FORMAT) return (netz = null);
+  if (netz?.id !== aktiv.id) netz = { id: aktiv.id, gewichte: getAktivesNetz('leser')!.gewichte };
+  return netz;
+}
+
 /** jpeg() und Messwerte lesen. Höchstens RUNTIMES Fotos zugleich, in Reihenfolge der Aufrufe. */
 export async function recognize(foto: Foto): Promise<Reading> {
   const runtime = await belegen();
   try {
-    return await runOnRuntimeAsync(runtime, (jpegBytes: Uint8Array) => {
+    return await runOnRuntimeAsync(runtime, (jpegBytes: Uint8Array, netzgewichte: Netzgewichte | null) => {
       'worklet';
-      return readValues(decodeJpeg(jpegBytes));
-    }, await jpeg(foto));
+      return readPhoto(decodeJpeg(jpegBytes), netzgewichte);
+    }, await jpeg(foto), aktivesNetz());
   } finally {
     freigeben(runtime);
   }

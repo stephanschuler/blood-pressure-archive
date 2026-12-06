@@ -42,6 +42,7 @@ export const zaehlenNeueFotos = () => d.zaehlenNeueFotos(db);
 export const insertNetz = (netz: Netzeintrag) => { const id = d.insertNetz(db, netz); geaendert(); return id; };
 export const listNetze = (art: NetzArt) => d.listNetze(db, art);
 export const getAktivesNetz = (art: NetzArt) => d.getAktivesNetz(db, art);
+export const getAktivesNetzFormat = (art: NetzArt) => d.getAktivesNetzFormat(db, art);
 export const setAktivesNetz = (art: NetzArt, id: number | null) => { d.setAktivesNetz(db, art, id); geaendert(); };
 export const sichern = () => db.serializeSync();
 

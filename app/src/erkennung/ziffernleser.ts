@@ -50,6 +50,7 @@ const SHAPES: [number, number][] = [[16, 9], [32, 16 * 9], [64, 32 * 9], [64, 64
 const FLOATS = SHAPES.reduce((sum, [outputs, inputs]) => sum + outputs * inputs + outputs, 0);
 
 // Float32Array schreibt in Plattform-Byteordnung; Handy, Mac und Browser sind little-endian.
+// Mit jeder Änderung an SHAPES anheben: Netze im alten Format liest die App dann klassisch.
 export const FORMAT = 1;
 
 /** Formatversion (Uint32), dann je Schicht w und b als Float32 in der Reihenfolge von Netz. */

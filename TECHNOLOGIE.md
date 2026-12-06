@@ -14,7 +14,7 @@ Stand: Dezember 2026. Anforderungen: [ANFORDERUNGEN.md](ANFORDERUNGEN.md).
 | Datenbank          | `expo-sqlite`, synchron; Migrationen als SQL-Liste, Stand in `user_version` |
 | Export             | CSV und XLSX von Hand (`fflate` zippt), PDF per `expo-print`, SQLite per `serializeSync()` |
 | Teilen / Drive     | System-Share-Sheet (`expo-sharing`); direkte Drive-API erst bei Bedarf |
-| Texterkennung      | on-device, eigene Segment-Erkennung, ohne trainiertes Modell; **kein** Online-Dienst, **keine** generische OCR |
+| Texterkennung      | on-device, eigene Segment-Erkennung; mit übernommenem Netz eigener Ziffernleser in TypeScript; **kein** Online-Dienst, **keine** generische OCR |
 | Lern-Modus         | HTTPS-Server im eigenen Kotlin-Modul (NanoHTTPD, tauschbar), Training in Chrome am Mac auf WebGPU, sonst mit Workern |
 
 ## Framework
@@ -128,9 +128,10 @@ Entstehung und heutige Funktionsweise im Zusammenhang: [ERKENNUNG.md](ERKENNUNG.
   Schwellwert relativ zum Bild (aktiv vs. Geistersegment) → Nachschlagetabelle. Kein Training nötig.
   In der App: reines TypeScript (`app/src/erkennung/`); `react-native-fast-opencv` geprüft und
   verworfen.
-- **Eigenes kleines Modell** je Ziffernzelle (TFLite), trainiert auf den Zellen, die die
-  Segment-Abtastung ausschneidet: geprüft, nur Vergleichswert (s. Ziffernleser). Spezialisierte
-  Modelle erreichen in Studien an Blutdruckmessgeräten 98–99 %.
+- **Eigenes kleines Modell** je Ziffernzelle, trainiert auf den Zellen, die die
+  Segment-Abtastung ausschneidet: erst nur Vergleichswert, seit Dezember 2026 in der App (s.
+  Ziffernleser, Lern-Modus). Spezialisierte Modelle erreichen in Studien an Blutdruckmessgeräten
+  98–99 %.
 
 ### Messlauf
 
@@ -196,7 +197,8 @@ Zweistufig: Lage und Ziffernpositionen je Gerät wie bisher, je Ziffernfeld ents
 CNN (3 Faltungsschichten, PyTorch) zwischen 0–9 und „leer". Training mit künstlichen Schatten,
 Kabeln, Lage- und Kontrastschwankungen.
 
-Nicht in der App: Sie kommt ohne selbst trainierte KI aus, das Modell bleibt Messlatte.
+Zunächst nur Messlatte; die Zahlen dieses Abschnitts stammen aus dem PyTorch-Prototyp. Seit
+Dezember 2026 liest die App mit demselben Netz in TypeScript (s. u.).
 
 - **Trainingsdaten:** 914 Fotos bis 31.1.2026, davon 235 von Hand erfasst, der Rest in beiden
   Messläufen gleich gelesen.
@@ -230,6 +232,10 @@ Graustufenausschnitt aus dem Raster von Stufe 1.
   derselben Datei (`app/src/erkennung/ziffernleser.ts`), die Gewichte gehen ohne Umrechnung ans
   Handy. Format 1: Float32, BatchNorm in die Faltung gefaltet, 489.520 Byte. Der Trainingskern
   liegt in `app/training/`; die App trainiert nie.
+- **In der App ersetzt das Netz das Segmentlesen je Weg** (`messwerte.ts`); Displaysuche,
+  Plausibilität und Kombination der Wege bleiben. Ein Feld ist unsicher, wenn kein Weg es mit
+  einer geringsten Ziffernwahrscheinlichkeit ≥ 0,8 liefert. Ohne Netz liest die App klassisch;
+  `make test-archiv` misst nur diesen Weg.
 - **Training in TypeScript gegen den Prototyp** (Testsatz ab 1.2.2026, 500 Fotos, Schwelle 0,8):
 
 | Verfahren                           | gelesen | schwer (78): richtig / falsch / abgewiesen |
@@ -278,9 +284,34 @@ Graustufenausschnitt aus dem Raster von Stufe 1.
 
 - **Chrome stuft einen verborgenen Tab herab:** Worker laufen auf Effizienzkernen, Timer werden
   gedrosselt, die Restzeit steigt. Die Trainingsseite im sichtbaren Fenster laufen lassen.
+- **Ersetzen statt ergänzen:** Gemessen am Archiv, 501 Fotos ab 1.2.2026 mit vier Netzen; Soll ist
+  die Handerfassung.
+
+| Variante                                   | gelesen (501) | Handerfassung (78): richtig / falsch / still falsch |
+|--------------------------------------------|---------------|-----------------------------------------------------|
+| klassisch                                  | 470           | 48 / 5 / 4                                          |
+| **Netz ersetzt das Segmentlesen**          | 493–496       | 73–74 / 2–3 / 1–2                                   |
+| Netz liest nur, wo das Segmentlesen abweist | 496–498      | 69–70 / 7–8 / 5–6                                   |
+
+  Ergänzen behält die Fehler des Segmentlesens und legt die des Netzes drauf; Ersetzen behebt sie.
+  Der erste Lauf im Browser am Handy-Bestand (Testsatz 292 Fotos) zeigte das Gegenteil: klassisch
+  260 gelesen, 1 still falsch; neues Netz 284 gelesen, 3 still falsch. Soll dort sind die
+  bestätigten Messpunkte, die meist aus dem klassischen Lesen stammen; das begünstigt klassisch.
+- **Zeit:** Lesen mit Netz (2 Wege × 8 Felder) unter Hermes am Mac etwa 1,1 s je Foto. Auf dem S22
+  dauert ein Foto mit Netz insgesamt etwa 3 s, kaum länger als klassisch; eine native Laufzeit
+  (ONNX) ist nicht nötig. Die Gewichte gehen als dasselbe Objekt in die Worklet-Runtimes und
+  werden dort je Netz einmal geladen; Fallstricke: `.claude/rules/erkennung-worklet-runtime.md`.
 - **Verworfen: Training auf dem Handy.** Hermes rechnet ohne JIT; gemessen 170 ms je Ausschnitt
   und Trainingsschritt unter Hermes am Mac, hochgerechnet aufs S22 16–19 min für ein Nachlernen
   und 8–9 h für ein Neutraining. Das Handy liest nur.
+- **Verworfen: Displayfinder als Netz,** das die vier Ecken des Displays auf dem ganzen Foto sucht.
+  Eckenfehler Median 16 px gegen 3 px zwischen den beiden klassischen Wegen; liest keine der 11
+  Abweisungen der Displaysuche und kostet auf dem S22 etwa 1,6 s mehr je Foto. Der Hebel ist der
+  Leser, nicht die Suche.
+- **Verworfen: automatische Parametersuche** über die Konstanten der Erkennung (`FLOOR`, `RATIO`,
+  `MARGIN`, `GLASS`, `BAND`). Die Erkennung lernt über das Netz; die Konstanten ändern sich nur
+  noch bei Bedarf von Hand.
+
 ### Andere Geräte und Tastensuche
 
 - Von 19 Fotos ohne gefundene Taste zeigten viele das **aktuelle Medisana bei schwachem oder

@@ -44,7 +44,8 @@ Messung. Jeder Messpunkt besteht aus:
 | Messzeitpunkt | „jetzt" bzw. Foto-Metadaten      |
 
 - **Texterkennung:** Die App erkennt den Display-Inhalt auf dem Foto und liest die drei Werte
-  systolisch, diastolisch und Puls aus.
+  systolisch, diastolisch und Puls aus. Ist ein im Lern-Modus trainiertes Netz übernommen, liest
+  es die Ziffern; sonst liest die App klassisch über die Segmente.
 - **Foto aus der App:** Die App nimmt das Foto direkt auf. Messzeitpunkt ist der Aufnahmezeitpunkt
   („jetzt"). Das Foto muss nicht dauerhaft auf dem Gerät bleiben; nach dem Auslesen darf es
   gelöscht werden.

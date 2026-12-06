@@ -2,7 +2,7 @@
 import { viaButton, viaEdges } from './display';
 import type { Rgb } from './image';
 import { decode, measures, plausible, type Values } from './segments';
-import { classify, decodeClasses, type Netz } from './ziffernleser';
+import { cells, classify, decodeClasses, fromBytes, type Netz } from './ziffernleser';
 
 export type Reading = {
   values: Values; // null je Feld, wenn nichts Plausibles gelesen wurde
@@ -18,6 +18,19 @@ const FELDER: [number, number][] = [[0, 3], [3, 6], [6, 8]]; // Ziffernfelder je
 
 /** Display je Weg (Taste, Ränder); der teure Teil, daher einmal je Foto. */
 export const displays = (img: Rgb): [Rgb | null, Rgb | null] => [viaButton(img), viaEdges(img)];
+
+/** Aktives Netz aus der Netz-Tabelle; gleiche id heißt gleiche Gewichte. */
+export type Netzgewichte = { id: number; gewichte: Uint8Array };
+
+// Überdauert die Aufrufe derselben Worklet-Runtime: fromBytes() nur bei neuem Netz.
+let geladen: { id: number; netz: Netz } | null = null;
+
+/** Wie die App liest: mit Netz statt Segmentlesen, ohne Netz klassisch. */
+export function readPhoto(img: Rgb, netz: Netzgewichte | null): Reading {
+  if (!netz) return readValues(img);
+  if (geladen?.id !== netz.id) geladen = { id: netz.id, netz: fromBytes(netz.gewichte) };
+  return readCells(geladen.netz, displays(img).map((display) => display && cells(display)));
+}
 
 /** paths: Ausgang je Weg (Taste, Ränder); nur für den Archivlauf, die App wertet ihn nicht aus. */
 export function readValues(img: Rgb): Reading & { paths: [Path, Path] } {

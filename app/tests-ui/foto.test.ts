@@ -3,14 +3,20 @@
 import type { Reading } from '../src/erkennung/messwerte';
 import type { Foto } from '../src/foto';
 
-type Lauf = { runtime: object; fertig: (ergebnis: unknown) => void; fehler: (error: Error) => void };
+type Lauf = { runtime: object; netz: unknown; fertig: (ergebnis: unknown) => void; fehler: (error: Error) => void };
 const mockLaeufe: Lauf[] = [];
 const mockVerkleinern = { aktiv: 0, max: 0, reihenfolge: [] as string[], fehler: new Set<string>() };
 const mockGeloescht: string[] = [];
 
 jest.mock('react-native-worklets', () => ({
   createWorkletRuntime: (name: string) => ({ name }),
-  runOnRuntimeAsync: (runtime: object) => new Promise((fertig, fehler) => mockLaeufe.push({ runtime, fertig, fehler })),
+  runOnRuntimeAsync: (runtime: object, _worklet: unknown, _jpeg: unknown, netz: unknown) =>
+    new Promise((fertig, fehler) => mockLaeufe.push({ runtime, netz, fertig, fehler })),
+}));
+const mockNetze = { aktiv: null as number | null, format: 1, gelesen: 0 };
+jest.mock('../src/db', () => ({
+  getAktivesNetzFormat: () => (mockNetze.aktiv === null ? null : { id: mockNetze.aktiv, format: mockNetze.format }),
+  getAktivesNetz: () => (mockNetze.gelesen++, { id: mockNetze.aktiv, gewichte: new Uint8Array([mockNetze.aktiv!]) }),
 }));
 jest.mock('expo-image-manipulator', () => {
   const bild = {
@@ -50,6 +56,7 @@ beforeEach(() => {
   ({ recognize, discard, pendingPhotos } = require('../src/foto'));
   mockLaeufe.length = 0;
   mockGeloescht.length = 0;
+  Object.assign(mockNetze, { aktiv: null, format: 1, gelesen: 0 });
   Object.assign(mockVerkleinern, { aktiv: 0, max: 0, reihenfolge: [], fehler: new Set() });
 });
 
@@ -89,6 +96,34 @@ test('Fehler beim Verkleinern oder Lesen geben die Runtime frei: das nächste Fo
   expect(mockLaeufe).toHaveLength(4);
   mockLaeufe[3].fertig(reading(140));
   await expect(fuenf).resolves.toEqual(reading(140));
+});
+
+test('aktives Netz: dasselbe Objekt, solange es aktiv bleibt; Gewichte nur bei Wechsel gelesen; ohne Netz null', async () => {
+  const netzBeim = async (aktiv: number | null) => {
+    mockNetze.aktiv = aktiv;
+    const ergebnis = recognize(foto(2));
+    await warten();
+    const lauf = mockLaeufe.at(-1)!;
+    lauf.fertig(reading(120));
+    await ergebnis;
+    return lauf.netz;
+  };
+  expect(await netzBeim(null)).toBeNull();
+  const erstes = await netzBeim(4);
+  expect(erstes).toEqual({ id: 4, gewichte: new Uint8Array([4]) });
+  expect(await netzBeim(4)).toBe(erstes);
+  expect(await netzBeim(5)).toEqual({ id: 5, gewichte: new Uint8Array([5]) });
+  expect(mockNetze.gelesen).toBe(2);
+});
+
+test('aktives Netz in anderem Format: klassisch lesen', async () => {
+  Object.assign(mockNetze, { aktiv: 4, format: 2 });
+  const ergebnis = recognize(foto(2));
+  await warten();
+  expect(mockLaeufe[0].netz).toBeNull();
+  mockLaeufe[0].fertig(reading(120));
+  await ergebnis;
+  expect(mockNetze.gelesen).toBe(0);
 });
 
 test('verwerfen löscht nur Fotos aus der Kamera', () => {

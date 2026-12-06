@@ -13,5 +13,11 @@ Foto Sekunden; im JS-Thread hing die App bei jedem Tippen, solange weitere Fotos
 - **Metro-Patch je Metro-Version** (`app/patches/`, aus `react-native-worklets/bundleMode/patches`
   im Worklets-Repo). Nach einem Expo-Update prüfen, ob `npm ci` ihn noch anwendet; ohne ihn bricht
   das Bündeln mit „Failed to get the SHA-1".
+- **Argumente kommen als Kopie an, je Objekt einmal serialisiert** (Worklets 0.10.1, aus der Quelle):
+  Der JS-Thread merkt sich die Kopie je Objekt in einer `WeakMap`. Daher nie an Ort und Stelle ändern,
+  was schon übergeben wurde — etwa Netzgewichte: die Runtime bekäme den alten Stand. Und kein
+  `subarray` übergeben: die Kopie umfasst den **ganzen** Puffer dahinter.
+- **Modulvariablen in `src/erkennung/` überdauern die Aufrufe derselben Runtime:** `readPhoto()`
+  lädt die Gewichte je Netz-`id` nur einmal.
 - **Prüfen auf dem Handy:** Die Oberflächentests ersetzen `recognize()` durch eine Attrappe und
   sehen die Runtime nicht.

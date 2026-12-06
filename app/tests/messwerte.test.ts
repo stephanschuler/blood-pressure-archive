@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { viaButton, viaEdges } from '../src/erkennung/display';
-import { readClassified, readValues } from '../src/erkennung/messwerte';
-import { BLANK } from '../src/erkennung/ziffernleser';
+import { displays, readCells, readClassified, readPhoto, readValues } from '../src/erkennung/messwerte';
+import { BLANK, cells, fromBytes } from '../src/erkennung/ziffernleser';
 import { decode, measures } from '../src/erkennung/segments';
 import { szene } from './szene';
 
@@ -51,4 +51,15 @@ test('Netz je Weg: ein Weg genügt, Widerspruch liest nichts, unsicher unter 0,8
   // DIA nur auf einem Weg sicher: sicher; PUL auf keinem: unsicher
   assert.deepEqual(readClassified([weg('128 8564', [1, 1, 1, 1, 0.7, 1, 0.5, 1]), weg('128 8564', [1, 1, 1, 1, 1, 1, 1, 0.79])]),
     { values: [128, 85, 64], uncertain: [false, false, true] });
+});
+
+test('App: ohne Netz klassisch, mit Netz der Ziffernleser; Gewichte je id nur einmal geladen', () => {
+  const bild = szene(900, 1200, [{ werte: [128, 85, 64], links: 250, oben: 350 }], 1);
+  assert.deepEqual(readPhoto(bild, null), readValues(bild));
+  const nullen = new Uint8Array(4 * (1 + 122379));
+  nullen[0] = 1;
+  const mitNetz = readCells(fromBytes(nullen), displays(bild).map((display) => display && cells(display)));
+  assert.deepEqual(readPhoto(bild, { id: 1, gewichte: nullen }), mitNetz);
+  assert.deepEqual(readPhoto(bild, { id: 1, gewichte: new Uint8Array(0) }), mitNetz);
+  assert.throws(() => readPhoto(bild, { id: 2, gewichte: new Uint8Array(0) }), /expected/);
 });

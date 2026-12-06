@@ -179,6 +179,11 @@ export function getAktivesNetz(db: Sql, art: NetzArt): (Netz & { gewichte: Uint8
   return zeile && { ...alsNetz(zeile), gewichte: zeile.gewichte };
 }
 
+/** Ohne Gewichte und Kennzahlen: die App fragt es je Foto ab. */
+export function getAktivesNetzFormat(db: Sql, art: NetzArt): { id: number; format: number } | null {
+  return db.getFirstSync('SELECT id, format FROM netz WHERE art = ? AND aktiv', art);
+}
+
 /** null: kein Netz, die App liest klassisch. */
 export function setAktivesNetz(db: Sql, art: NetzArt, id: number | null) {
   db.withTransactionSync(() => {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
-import { FOTOS_SICHERN, FOTO_MIGRATIONS, MIGRATIONS, deleteMesspunkt, listArchivdateien, messpunkteZu, einspielen, getAktivesNetz, getSetting, hasMesspunkt, insertFoto, insertMesspunkt, insertNetz, listMessungen, listNetze, migrate, migrateFotos, setAktivesNetz, setSetting, updateMesspunkt, zaehlen, zaehlenFotos, zaehlenNeueFotos, type Netzeintrag } from '../src/datenbank';
+import { FOTOS_SICHERN, FOTO_MIGRATIONS, MIGRATIONS, deleteMesspunkt, listArchivdateien, messpunkteZu, einspielen, getAktivesNetz, getAktivesNetzFormat, getSetting, hasMesspunkt, insertFoto, insertMesspunkt, insertNetz, listMessungen, listNetze, migrate, migrateFotos, setAktivesNetz, setSetting, updateMesspunkt, zaehlen, zaehlenFotos, zaehlenNeueFotos, type Netzeintrag } from '../src/datenbank';
 import { memoryDb } from './sqlite';
 
 const version = (db: ReturnType<typeof memoryDb>) => db.getFirstSync<{ user_version: number }>('PRAGMA user_version')!.user_version;
@@ -200,12 +200,14 @@ test('Netze: neu ist nicht aktiv, höchstens eins aktiv, zurück auf klassisch',
   setAktivesNetz(db, 'leser', zweites);
   const aktiv = getAktivesNetz(db, 'leser')!;
   assert.equal(aktiv.id, zweites);
+  assert.deepEqual({ ...getAktivesNetzFormat(db, 'leser') }, { id: zweites, format: 1 });
   assert.deepEqual(aktiv.kennzahlen, { gelesen: 470, still_falsch: 1 });
   assert.deepEqual(new Uint8Array(aktiv.gewichte), new Uint8Array([20, 2, 3]));
   assert.deepEqual(listNetze(db, 'leser').map((eintrag) => [eintrag.id, eintrag.aktiv]), [[zweites, true], [erstes, false]]);
   assert.throws(() => db.runSync('UPDATE netz SET aktiv = 1'));
   setAktivesNetz(db, 'leser', null);
   assert.equal(getAktivesNetz(db, 'leser'), null);
+  assert.equal(getAktivesNetzFormat(db, 'leser'), null);
 });
 
 test('Netze: je Art bleiben das aktive und die letzten fünf', () => {

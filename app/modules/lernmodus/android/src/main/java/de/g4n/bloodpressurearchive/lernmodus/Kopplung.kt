@@ -10,11 +10,11 @@ import java.util.concurrent.TimeoutException
 // Alphabet wie in trainingsseite/kopplung.ts; ein anderer Code endet in der Sitzungsprüfung mit 403.
 val KOPPLUNG = Regex("/kopplung/([A-HJ-NP-Z2-9]{6})")
 
-private const val ZEITLIMIT_S = 60L
+private const val ZEITLIMIT_MS = 60_000L
 private const val COOKIE = "sitzung"
 
 /** Der Browser nennt einen Code, das Handy fragt „Bist das du?“; nach Ja gilt eine Sitzung, bis [beenden]. */
-class Kopplung(private val melden: (code: String?) -> Unit) {
+class Kopplung(private val zeitlimitMs: Long = ZEITLIMIT_MS, private val melden: (code: String?) -> Unit) {
   private var offen: Pair<String, CompletableFuture<Boolean>>? = null
   @Volatile private var sitzung: String? = null
 
@@ -28,7 +28,7 @@ class Kopplung(private val melden: (code: String?) -> Unit) {
     }
     try {
       val bestaetigt = try {
-        zusage.get(ZEITLIMIT_S, TimeUnit.SECONDS)
+        zusage.get(zeitlimitMs, TimeUnit.MILLISECONDS)
       } catch (error: TimeoutException) {
         return text(408, "No answer on the phone")
       } catch (error: CancellationException) {

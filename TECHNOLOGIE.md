@@ -521,7 +521,20 @@ außer Seitendateien und Kopplung, noch vor dem Lesen des Körpers: ohne Sitzung
 |-------------------------------------------|--------------------------------------------------------------|
 | `POST /kopplung/<code>`                   | Kopplung; wartet bis 60 s auf Ja oder Nein                   |
 | `GET /info`                               | Version der App                                              |
+| `GET /fotos/index`                        | JSON je Foto: `id`, Zeit, Werte, Größe                       |
+| `GET /fotos/batch?ab=<id>`                | Fotos ab `id` bis 16 MiB als `multipart/form-data`           |
 
+### Fotos zur Trainingsseite
+
+- **Index plus Stapel nach Bytegrenze,** weder 340 MB am Stück noch 1.500 Einzelabrufe. Chrome
+  zerlegt den Stapel nativ mit `formData()`; jeder Teil trägt `filename`, sonst käme er als Text an
+  und die Bytes gingen verloren. Die Seite cacht je `id` in OPFS, holt nur Fehlendes und entfernt,
+  was im Index fehlt.
+- **Kotlin liest `fotos.db` selbst** über die Plattform-SQLite, nur lesend, und streamt Foto für
+  Foto. Zwei SQLite-Kopien im selben Prozess sehen ihre Sperren gegenseitig nicht; expo-sqlite
+  schreibt mit Rollback-Journal. Deshalb `OPEN_READONLY` (rollt kein Journal zurück) und ein leerer
+  Fehler-Handler — Androids Standard löscht die Datei bei vermuteter Beschädigung. Ein Stapel
+  während einer Aufnahme kann scheitern; der nächste Abgleich holt nach.
 ## Lokal auf dem Mac
 
 - Docker Desktop mit Rosetta-Emulation für amd64

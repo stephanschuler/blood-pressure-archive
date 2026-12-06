@@ -10,7 +10,7 @@ SEED    ?= 0
 LAN_IP  ?= $(shell ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null)
 export LAN_IP
 
-.PHONY: help images install icons signatur apk serve-apk lan-ip typecheck test test-archiv klein hermes training
+.PHONY: help images install icons signatur apk serve-apk lan-ip typecheck test test-kotlin test-archiv klein hermes training
 
 help: ## Befehle anzeigen
 	@awk -F':.*## ' '/^[a-z-]+:.*## / { printf "  make %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -43,9 +43,12 @@ lan-ip:
 typecheck: ## TypeScript prüfen
 	$(NODE) npx tsc --noEmit
 
-test: typecheck ## Unit- und Oberflächentests (künstliche Daten, ohne Fotos)
+test: typecheck test-kotlin ## Unit- und Oberflächentests (künstliche Daten, ohne Fotos)
 	$(NODE) sh -c 'npx --yes tsx --test tests/*.test.ts'
 	$(NODE) npx jest
+
+test-kotlin: ## Kotlin des Lern-Modus ohne Android testen (JUnit)
+	$(COMPOSE) run --rm kotlin gradle test --no-daemon --quiet --project-cache-dir /tmp/gradle
 
 klein: ## Fotos aus daten/ verkleinert ablegen, Eingabe für test-archiv
 	$(OCR) python export_klein.py

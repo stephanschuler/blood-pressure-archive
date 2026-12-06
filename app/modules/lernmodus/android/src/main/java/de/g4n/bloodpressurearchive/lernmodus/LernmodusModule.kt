@@ -35,6 +35,8 @@ private val MIME = mapOf("html" to "text/html; charset=utf-8", "js" to "text/jav
 private const val KOERPER_MAX = 64L * 1024 * 1024
 private const val ZEITLIMIT_S = 120L
 
+private val STAPEL_AB = Regex("""ab=(\d{1,18})""")
+
 /** Was JS auf `onAnfrage` meldet: `json` schon als Text, `datei` als `file://`-URI. */
 class Antwort : Record {
   @Field val status: Int = 500
@@ -48,6 +50,8 @@ class LernmodusModule : Module() {
   private val offen = ConcurrentHashMap<String, CompletableFuture<Antwort>>()
   private val kopplung = Kopplung { code -> sendEvent("onKopplung", mapOf("code" to code)) }
   private val tls by lazy { tlsContext(File(appContext.persistentFilesDirectory, "lernmodus.p12")) }
+  // Ort wie defaultDatabaseDirectory von expo-sqlite (src/db.ts).
+  private val fotos by lazy { Fotos(File(appContext.persistentFilesDirectory, "SQLite/fotos.db")) }
 
   override fun definition() = ModuleDefinition {
     Name("Lernmodus")
@@ -108,6 +112,10 @@ class LernmodusModule : Module() {
         request.method == "POST" && code != null -> kopplung.anfragen(code)
         // Vor dem Lesen des Körpers: Ohne Sitzung landet keine Datei im Cache.
         !kopplung.hatSitzung(request.headers) -> text(403, "No session")
+        request.method == "GET" && request.path == "/fotos/index" -> fotos.index()
+        request.method == "GET" && request.path == "/fotos/batch" ->
+          STAPEL_AB.matchEntire(request.query.orEmpty())?.let { fotos.stapel(it.groupValues[1].toLong()) }
+            ?: text(400, "Expected ?ab=<id>")
         else -> weiterreichen(request)
       }
     } catch (error: Exception) {

@@ -1,4 +1,5 @@
 // Dünn halten: jede Änderung hier kostet einen APK-Build. Logik gehört in getestete Module.
+import { abgleichen, opfs } from './fotos';
 import { kopplungscode } from './kopplung';
 
 const KOPPLUNG_FEHLER: Record<number, string> = {
@@ -71,5 +72,23 @@ async function verbindung() {
   });
 }
 
+function fotos() {
+  const knopf = document.getElementById('abgleichen') as HTMLButtonElement;
+  const stand = document.getElementById('stand')!;
+  knopf.onclick = async () => {
+    knopf.disabled = true;
+    const start = performance.now();
+    await pruefen('fotos', 'Abgleich', async () => {
+      const abgleich = await abgleichen(fetch, await opfs(), (geladen, gesamt) => (stand.textContent = `${geladen} von ${gesamt} geladen`));
+      const seconds = ((performance.now() - start) / 1000).toFixed(1);
+      return [true, `${abgleich.index.length} auf dem Handy, ${abgleich.geladen} neu geladen (${(abgleich.bytes / 1e6).toFixed(1)} MB, ${seconds} s), `
+        + `${abgleich.entfernt} entfernt`];
+    });
+    stand.textContent = '';
+    knopf.disabled = false;
+  };
+}
+
 voraussetzungen();
 verbindung();
+fotos();

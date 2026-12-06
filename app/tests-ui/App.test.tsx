@@ -108,7 +108,8 @@ test('Foto aufnehmen, unsicheres Feld markiert, speichern, Messung in der Liste'
   expect(await screen.findByLabelText('1 Messpunkt')).toBeOnTheScreen();
   expect(screen.getAllByText('128').length).toBeGreaterThan(0);
   expect(foto.discard).toHaveBeenCalledWith(FOTO);
-  expect(screen.queryByText('Import fertig')).toBeNull();
+  expect(await screen.findByText('Aufnahme fertig')).toBeOnTheScreen();
+  expect(screen.getByText('1 übernommen')).toBeOnTheScreen();
 });
 
 test('Speichern erst, wenn alle Felder gefüllt sind', async () => {

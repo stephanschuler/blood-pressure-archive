@@ -13,7 +13,7 @@ import { exportiert as exportWert, parseFormat, parseZiel, type Format, type Zie
 import { importPhotos, pendingPhotos, takePhoto } from './src/foto';
 import { parseRaster, type Raster } from './src/raster';
 import type { Messpunkt } from './src/messung';
-import { erkennungsfehler, useQueue, type Bilanz, type Offen } from './src/queue';
+import { erkennungsfehler, useQueue, type Bilanz, type Meldung, type Offen } from './src/queue';
 import { Seitenleiste, type Eintrag } from './src/seitenleiste';
 import { Kopf, Startseite } from './src/startseite';
 import { csv, xlsx } from './src/tabelle';
@@ -49,7 +49,7 @@ function Main() {
   const [exportiert, setExportiert] = useState(() => getSetting('exportiert'));
   // 'neu': Eingabe von Hand, ohne Foto
   const [bearbeiten, setBearbeiten] = useState<Messpunkt | 'neu' | null>(null);
-  const { offen, nr, gesamt, bereit, next, enqueue, importBilanz, quittieren } = useQueue(() => setMessungen(listMessungen()));
+  const { offen, nr, gesamt, bereit, next, enqueue, meldung, quittieren } = useQueue(() => setMessungen(listMessungen()));
 
   useEffect(() => {
     pendingPhotos().then((fotos) => fotos.length && enqueue(fotos));
@@ -205,7 +205,7 @@ function Main() {
         <IconButton label="Fotos importieren" icon={require('./assets/add-photo-alternate.png')} onPress={async () => enqueue(await importPhotos())} />
         <IconButton label="Foto aufnehmen" icon={require('./assets/add-a-photo.png')} onPress={async () => enqueue(await takePhoto())} />
       </View>
-      {importBilanz && <Importmeldung bilanz={importBilanz} onClose={quittieren} unten={insets.bottom + 84} colors={colors} />}
+      {meldung && <Importmeldung meldung={meldung} onClose={quittieren} unten={insets.bottom + 84} colors={colors} />}
       <Seitenleiste offen={menue} onClose={() => setMenue(false)} theme={theme} onTheme={waehleTheme} raster={raster} onRaster={waehleRaster} akzent={akzent} onAkzent={waehleAkzent} sicherung={sicherung} format={format} onFormat={waehleFormat} ziel={ziel} onZiel={waehleZiel} onExport={exportieren} exportiert={exportiert} fehler={erkennungsfehler()} colors={colors} />
       <StatusBar style="auto" />
     </View>
@@ -401,8 +401,8 @@ function IconButton({ label, icon, onPress, disabled }: { label: string; icon: n
 
 const BILANZ: [keyof Bilanz, string][] = [['uebernommen', 'übernommen'], ['schonDa', 'schon da'], ['verworfen', 'verworfen']];
 
-/** Snackbar nach einem Import; Zähler ohne Treffer entfallen. */
-function Importmeldung({ bilanz, onClose, unten, colors }: { bilanz: Bilanz; onClose: () => void; unten: number; colors: Colors }) {
+/** Snackbar nach Import oder Aufnahme; Zähler ohne Treffer entfallen. */
+function Importmeldung({ meldung: { titel, bilanz }, onClose, unten, colors }: { meldung: Meldung; onClose: () => void; unten: number; colors: Colors }) {
   const t = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(t, { toValue: 1, duration: 250, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
@@ -419,7 +419,7 @@ function Importmeldung({ bilanz, onClose, unten, colors }: { bilanz: Bilanz; onC
       }}
     >
       <View style={{ flex: 1 }}>
-        <Text style={{ color: colors.tooltipText, fontSize: 14 }}>Import fertig</Text>
+        <Text style={{ color: colors.tooltipText, fontSize: 14 }}>{titel}</Text>
         <View style={{ flexDirection: 'row', gap: 4, marginTop: 2 }}>
           {BILANZ.filter(([k]) => bilanz[k]).map(([k, label]) => (
             <View key={k} style={{ borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1, backgroundColor: `${colors.tooltipText}24` }}>

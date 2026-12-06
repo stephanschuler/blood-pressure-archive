@@ -7,6 +7,7 @@ import { discard, recognize, type Foto } from './foto';
 export type Offen = { foto: Foto; reading: Reading | null };
 /** Ausgang je Foto eines Durchgangs; schonDa: ohne Bestätigung übersprungen, siehe bekannt. */
 export type Bilanz = { uebernommen: number; schonDa: number; verworfen: number };
+export type Meldung = { titel: string; bilanz: Bilanz };
 const LEER: Bilanz = { uebernommen: 0, schonDa: 0, verworfen: 0 };
 
 /** Schon gespeichert, etwa bei einem zweiten Import desselben Fotos: keine Bestätigung nötig. */
@@ -24,8 +25,7 @@ export function useQueue(onDone: () => void) {
   const [offen, setOffen] = useState<Offen | null>(null);
   const [erkannt, setErkannt] = useState(new Set<Foto>());
   const bilanz = useRef(LEER);
-  // nur nach einem Import aus der Galerie, nicht nach einer Aufnahme
-  const [importBilanz, setImportBilanz] = useState<Bilanz | null>(null);
+  const [meldung, setMeldung] = useState<Meldung | null>(null);
   // Foto in Arbeit; ein Erkennungsergebnis für ein schon verworfenes Foto wird ignoriert
   const active = useRef<Foto | null>(null);
   const readings = useRef(new Map<Foto, Promise<Reading>>());
@@ -58,7 +58,7 @@ export function useQueue(onDone: () => void) {
   const drop = (foto: Foto, ausgang: keyof Bilanz) => {
     discard(foto);
     bilanz.current = { ...bilanz.current, [ausgang]: bilanz.current[ausgang] + 1 };
-    if (queue.length === 1 && !foto.temporaer) setImportBilanz(bilanz.current);
+    if (queue.length === 1) setMeldung({ titel: foto.temporaer ? 'Aufnahme fertig' : 'Import fertig', bilanz: bilanz.current });
     readings.current.delete(foto);
     active.current = null;
     setOffen(null);
@@ -72,11 +72,11 @@ export function useQueue(onDone: () => void) {
     gesamt,
     bereit: queue.filter((f) => erkannt.has(f)).length,
     next: (ausgang: 'uebernommen' | 'verworfen') => offen && drop(offen.foto, ausgang),
-    importBilanz,
-    quittieren: () => setImportBilanz(null),
+    meldung,
+    quittieren: () => setMeldung(null),
     enqueue: (fotos: Foto[]) => {
       bilanz.current = LEER;
-      setImportBilanz(null);
+      setMeldung(null);
       setGesamt(fotos.length);
       setErkannt(new Set());
       setQueue(fotos);

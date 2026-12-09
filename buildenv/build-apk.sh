@@ -5,11 +5,19 @@ set -e
 # vor dem Build: ohne Schlüssel wären 17 Minuten umsonst
 test -f /signatur/release.keystore || { echo "Kein Release-Schlüssel in /signatur; einmalig: make signatur"; exit 1; }
 mkdir -p /build/app
-rsync -a --delete --exclude node_modules --exclude android --exclude dist /work/app/ /build/app/
+# /android verankert: ohne Schrägstrich fiele auch modules/lernmodus/android/ heraus
+rsync -a --delete --exclude node_modules --exclude /android --exclude dist /work/app/ /build/app/
 cd /build/app
 # wie Android sie meldet (app.config.ts); die Seitenleiste zeigt sie
 export EXPO_PUBLIC_VERSION=$(node -p "require('./app.json').expo.version")-${GIT_HASH:-dev}
 npm ci --no-audit --no-fund
+# Trainingsseite in die Assets des Moduls; nur hier im Volume, nie im Projektordner
+seite=modules/lernmodus/android/src/main/assets/trainingsseite
+mkdir -p $seite
+cp trainingsseite/index.html $seite/
+for js in seite worker; do
+  npx --no esbuild trainingsseite/$js.ts --bundle --format=iife --target=chrome120 --loader:.wgsl=text --log-level=warning --outfile=$seite/$js.js
+done
 npx expo prebuild --platform android --no-install --clean
 cd android
 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --console=plain

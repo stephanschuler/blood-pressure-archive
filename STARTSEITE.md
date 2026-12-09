@@ -18,8 +18,8 @@
 
 ```
 ┌──────────────────────────────────────┐
-│ ☰ Blutdruck    ∅ 21 Tage:   │ [◔◕▾]  │  Titelzeile mit Kennzahl
-│                139/82, ♥73  │        │  und Tageshälfte
+│ ☰ ┌─◔ Vormittag──┐ ┌◕ Nachmittag──┐ │  Titelzeile: Kacheln je
+│   └134/80, ♥69───┘ └144/84, ♥77───┘ │  Tageshälfte
 ├──────────────────────────────────────┤
 │ ╱╲_╱╲  ╱‾╲_   ┊░░░░░░░│ 140          │  ┐ stehender Kopf,
 │ ╲_╱ ╲╱    ╲_  ┊░░░░░░░│  80          │  │ scrollt nicht mit
@@ -46,24 +46,27 @@
 └──────────────────────────────────────┘
 ```
 
-Der Titel „Blutdruck“ steht in 24 statt 28 dp, damit Kennzahl und Auswahl daneben Platz haben.
+Die Titelzeile trägt keinen Titel: „Blutdruck“ weckte die Erwartung, dort eine andere Messgröße
+wählen zu können. Der App-Name steht im Kopf der Seitenleiste.
 
-### 1. Auswahl Tageshälfte
+### 1. Kacheln je Tageshälfte
 
-Dropdown am rechten Rand der Titelzeile, nur mit Symbolen (siehe unten): Vormittag, Nachmittag,
-Beide. „Beide“ zeigt beide Symbole verkleinert und versetzt. Vorgabe ist „Beide“. Ein senkrechter
-Strich trennt das Dropdown von der Kennzahl.
+Rechts neben dem Menü zwei gleich breite Kacheln, Vormittag und Nachmittag. Jede ist Kennzahl und
+Auswahl zugleich: oben klein Symbol und Name der Tageshälfte, darunter `134/80, ♥69`. SYS rot,
+DIA blau, Puls kleiner: das ♥ in Herz-Rot, die Zahl grau.
 
-Die Auswahl filtert alles darunter: Kennzahl, Diagramm, Wochenzeilen, Liste. Sie bleibt über einen
-Neustart der App erhalten, wie die Darstellung.
+- SYS/DIA und Puls als Ø Zeitraum (21 Tage) der jeweiligen Tageshälfte, unabhängig von der Auswahl.
+- Keine Messung im Zeitraum: `–`.
+
+Antippen wählt die Tageshälfte, die Kachel erscheint dann umrandet und hinterlegt. Erneutes
+Antippen hebt die Wahl auf; ohne Wahl gelten beide, das ist die Vorgabe. Die Auswahl filtert alles
+darunter: Diagramm, Wochenzeilen, Liste. Sie bleibt über einen Neustart der App erhalten, wie die
+Darstellung.
 
 ### 2. Kennzahl
 
-Mittig zwischen Titel und Strich, zweizeilig: oben klein `∅ 21 Tage:`, linksbündig über dem
-SYS-Wert, darunter `139/82, ♥73`. SYS rot, DIA blau, Puls kleiner: das ♥ in Herz-Rot, die Zahl grau.
-
-- SYS/DIA und Puls als Ø Zeitraum der gewählten Tageshälfte.
-- Keine Messung im Zeitraum: `–`.
+Entfällt als eigenes Element; siehe Kacheln. Ein Mittel über beide Tageshälften zeigt der Kopf
+nicht mehr.
 
 ### 3. Diagramm
 
@@ -88,10 +91,17 @@ stehenden Kopf.
 `Oktober 2026` fett mit roter Linie darunter (Herz-Rot `#E53946`). Er haftet beim Scrollen
 unter dem stehenden Kopf, bis der nächste Monat ihn verdrängt.
 
-Rechts trägt er ein Kalendersymbol. **Antippen** öffnet den Datumswähler des Systems, vorbelegt
-mit dem obersten sichtbaren Tag, begrenzt auf älteste Messung bis heute. Nach der Wahl springt die
-Liste zu dem Tag, er leuchtet kurz rot auf. Hat der Tag keine Messung, springt sie zum nächstälteren
-und zeigt unten knapp drei Sekunden: `Keine Messung am 14.05.2024, nächste davor: Mo 13.05.2024`.
+Rechts trägt er ein Kalendersymbol. **Antippen** öffnet die Monatswahl: ein Material-Blatt von
+unten (Expo UI `ModalBottomSheet`, Farben aus Herz-Rot abgeleitet). Oben ein Ausklappmenü `Jahr`
+mit den Jahren, die Messungen haben, darunter die zwölf Monate als Chips in drei Reihen; der Monat
+des obersten sichtbaren Tags ist gewählt, Monate ohne Messung sind gesperrt. Ein Monat schließt das
+Blatt, die Liste springt zu seinem Monatskopf. Wischen, Zurück oder Tippen daneben schließen ohne
+Sprung.
+
+Unten im Blatt `Bestimmten Tag wählen`: öffnet den Datumswähler des Systems, vorbelegt mit dem
+obersten sichtbaren Tag, begrenzt auf älteste Messung bis heute. Nach der Wahl springt die Liste zu
+dem Tag, er leuchtet kurz rot auf. Hat der Tag keine Messung, springt sie zum nächstälteren und
+zeigt unten knapp drei Sekunden: `Keine Messung am 14.05.2024, nächste davor: Mo 13.05.2024`.
 
 ### 6. Wochenzeile
 

@@ -1,12 +1,17 @@
 // Übersicht der Messungen, Aufbau nach STARTSEITE.md.
+import {
+  Column, DropdownMenuItem, ExposedDropdownMenu, ExposedDropdownMenuBox, FilterChip, Host, ModalBottomSheet, Row,
+  Text as UiText, TextButton, TextField, useNativeState, type ModalBottomSheetRef,
+} from '@expo/ui/jetpack-compose';
+import { fillMaxWidth, menuAnchor, padding, weight } from '@expo/ui/jetpack-compose/modifiers';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import * as Haptics from 'expo-haptics';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Animated, Easing, Modal, PanResponder, Platform, Pressable, SectionList, StyleSheet, Text, View, useWindowDimensions, type ViewToken } from 'react-native';
+import { Animated, Easing, PanResponder, Platform, Pressable, SectionList, Text, View, useColorScheme, useWindowDimensions, type ViewToken } from 'react-native';
 import Svg, { Circle, G, Line, Path, Polygon, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 
 import {
-  AUSWAHL, filtern, gliedern, TAGE, tagesbeginn, tageshaelfte, tagSuchen, zeitpunkt, zeitraum,
+  filtern, gliedern, TAGE, tagesbeginn, tageshaelfte, tagSuchen, zeitpunkt, zeitraum,
   type Abschnitt, type Auswahl, type Tag, type Tageshaelfte, type Werte, type Woche,
 } from './auswertung';
 import type { Messpunkt, Messung } from './messung';
@@ -32,12 +37,13 @@ const VOR_WERTEN = BLATT + 10 + 16 + 6 + ZEIT;
 type Sichtbar = (oben: Date) => void;
 type Bereich = (unten: Date, oben: Date) => void;
 
-export function Startseite({ messungen, auswahl, raster, c, onEdit, onDelete }: {
-  messungen: Messung[]; auswahl: Auswahl; raster: Raster; c: Colors; onEdit: (p: Messpunkt) => void; onDelete: (p: Messpunkt) => void;
+export function Startseite({ messungen, auswahl, raster, colors, onEdit, onDelete }: {
+  messungen: Messung[]; auswahl: Auswahl; raster: Raster; colors: Colors; onEdit: (p: Messpunkt) => void; onDelete: (p: Messpunkt) => void;
 }) {
   const [offen, setOffen] = useState(new Set<number>());
   const [markiert, setMarkiert] = useState<number | null>(null);
   const [hinweis, setHinweis] = useState<string | null>(null);
+  const [wahl, setWahl] = useState<Date | null>(null);
   const ms = useMemo(() => filtern(messungen, auswahl), [messungen, auswahl]);
   const abschnitte = useMemo(() => gliedern(ms), [ms]);
   const m = MASSE[raster];
@@ -74,7 +80,7 @@ export function Startseite({ messungen, auswahl, raster, c, onEdit, onDelete }: 
     zuletzt.current = tage;
     melden();
   }).current;
-  if (!messungen.length) return <Text style={{ flex: 1, color: c.sub }}>Noch keine Messungen.</Text>;
+  if (!messungen.length) return <Text style={{ flex: 1, color: colors.sub }}>Noch keine Messungen.</Text>;
 
   const heute = new Date();
   const aeltester = (abschnitte.at(-1)?.data.at(-1) as Tag | undefined)?.tag;
@@ -111,7 +117,7 @@ export function Startseite({ messungen, auswahl, raster, c, onEdit, onDelete }: 
 
   return (
     <View style={{ flex: 1 }}>
-      <Diagramm ms={ms} von={aeltester} heute={heute} bereich={bereich} c={c} />
+      <Diagramm ms={ms} von={aeltester} heute={heute} bereich={bereich} colors={colors} />
       {/* reicht bis an beide Bildschirmränder: App.tsx rückt um 16 ein; die Wochenkarte ragt über */}
       <View style={{ flex: 1, marginHorizontal: -16 }}>
         <SectionList
@@ -129,12 +135,12 @@ export function Startseite({ messungen, auswahl, raster, c, onEdit, onDelete }: 
           getItemLayout={(_, i) => ({ length: lage.laenge[i], offset: lage.versatz[i], index: i })}
           renderSectionHeader={({ section }) => (
             <Pressable
-              onPress={datumWaehlen}
+              onPress={() => setWahl(oben.current)}
               accessibilityRole="button"
-              accessibilityHint="Datum wählen"
-              style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.bg, paddingTop: m.kopf[0], paddingBottom: m.kopf[1], borderBottomWidth: 2, borderColor: ROT }}
+              accessibilityHint="Monat wählen"
+              style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.bg, paddingTop: m.kopf[0], paddingBottom: m.kopf[1], borderBottomWidth: 2, borderColor: ROT }}
             >
-              <Text numberOfLines={1} style={{ flex: 1, lineHeight: ZEILE.kopf, color: c.text, fontWeight: '700' }}>{MONAT_LANG[section.monat.getMonth()]} {section.monat.getFullYear()}</Text>
+              <Text numberOfLines={1} style={{ flex: 1, lineHeight: ZEILE.kopf, color: colors.text, fontWeight: '700' }}>{MONAT_LANG[section.monat.getMonth()]} {section.monat.getFullYear()}</Text>
               <Svg width={SYMBOL} height={SYMBOL} viewBox="0 0 24 24" fill="none" stroke={ROT} strokeWidth={2} strokeLinecap="round">
                 <Rect x={3} y={5} width={18} height={16} rx={2} />
                 <Path d="M3 10h18M8 3v4M16 3v4" />
@@ -143,11 +149,20 @@ export function Startseite({ messungen, auswahl, raster, c, onEdit, onDelete }: 
           )}
           renderItem={({ item, index, section }) =>
             item.art === 'woche'
-              ? <Wochenzeile w={item} m={m} c={c} />
-              : <Tageszeile tag={item} vorWoche={section.data[index + 1]?.art === 'woche'} offen={offen} markiert={item.tag.getTime() === markiert} onToggle={umschalten} onEdit={onEdit} onDelete={onDelete} m={m} c={c} />}
-          ListEmptyComponent={<Text style={{ color: c.sub, marginTop: 12 }}>Keine Messungen am {LABEL[auswahl]}.</Text>}
+              ? <Wochenzeile w={item} m={m} colors={colors} />
+              : <Tageszeile tag={item} vorWoche={section.data[index + 1]?.art === 'woche'} offen={offen} markiert={item.tag.getTime() === markiert} onToggle={umschalten} onEdit={onEdit} onDelete={onDelete} m={m} colors={colors} />}
+          ListEmptyComponent={<Text style={{ color: colors.sub, marginTop: 12 }}>Keine Messungen am {LABEL[auswahl]}.</Text>}
         />
-        {aeltester && <Henkel abschnitte={abschnitte} sichtbar={sichtbar} onZiel={springen} onZiehen={ziehenMelden} c={c} />}
+        {aeltester && <Henkel abschnitte={abschnitte} sichtbar={sichtbar} onZiel={springen} onZiehen={ziehenMelden} colors={colors} />}
+        {wahl && (
+          <Monatswahl
+            abschnitte={abschnitte}
+            start={wahl}
+            onMonat={(sectionIndex) => liste.current?.scrollToLocation({ sectionIndex, itemIndex: 0, viewOffset: 0, animated: false })}
+            onTag={datumWaehlen}
+            onZu={() => setWahl(null)}
+          />
+        )}
         {hinweis && (
           <View pointerEvents="none" style={{ position: 'absolute', left: 16, right: 16, bottom: 12, backgroundColor: '#333', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12 }}>
             <Text style={{ color: '#fff', fontSize: 13 }}>{hinweis}</Text>
@@ -156,14 +171,77 @@ export function Startseite({ messungen, auswahl, raster, c, onEdit, onDelete }: 
       </View>
       {/* unter der Liste: darüber trennte der klebende Monatskopf ihn von den Spalten */}
       <View style={{ flexDirection: 'row', gap: 6, paddingLeft: VOR_WERTEN + 6, paddingVertical: 4, borderBottomWidth: 2, borderColor: ROT }}>
-        {['SYS', 'DIA', 'PUL'].map((l) => <Text key={l} style={{ flex: 1, textAlign: 'right', fontSize: 11, color: c.sub }}>{l}</Text>)}
+        {['SYS', 'DIA', 'PUL'].map((l) => <Text key={l} style={{ flex: 1, textAlign: 'right', fontSize: 11, color: colors.sub }}>{l}</Text>)}
       </View>
     </View>
   );
 }
 
-function Bogen({ haelfte, c }: { haelfte: Tageshaelfte; c: Colors }) {
-  const farbe = c[haelfte];
+type MonatswahlProps = { abschnitte: Abschnitt[]; start: Date; onMonat: (sectionIndex: number) => void; onTag: () => void; onZu: () => void };
+
+/** Material-Blatt: Jahr aus dem Ausklappmenü, darunter die Monate; wählbar nur Monate mit Messung. */
+function Monatswahl({ abschnitte, start, onMonat, onTag, onZu }: MonatswahlProps) {
+  const abschnittJeMonat = useMemo(() => new Map(abschnitte.map((abschnitt, i) => [abschnitt.monat.getTime(), i])), [abschnitte]);
+  const jahre = useMemo(() => [...new Set(abschnitte.map((abschnitt) => abschnitt.monat.getFullYear()))], [abschnitte]);
+  const [jahr, setJahr] = useState(start.getFullYear());
+  const [menue, setMenue] = useState(false);
+  const jahrFeld = useNativeState(String(jahr));
+  const blatt = useRef<ModalBottomSheetRef>(null);
+  const schema = useColorScheme() === 'dark' ? 'dark' : 'light';
+  const schliessen = async () => {
+    await blatt.current?.hide();
+    onZu();
+  };
+
+  return (
+    <Host matchContents colorScheme={schema} seedColor={ROT}>
+      <ModalBottomSheet ref={blatt} onDismissRequest={onZu} skipPartiallyExpanded>
+        <Column verticalArrangement={{ spacedBy: 16 }} modifiers={[padding(16, 0, 16, 24)]}>
+          <UiText style={{ typography: 'titleLarge' }}>Monat wählen</UiText>
+          <ExposedDropdownMenuBox expanded={menue} onExpandedChange={setMenue}>
+            <TextField value={jahrFeld} readOnly modifiers={[menuAnchor(), fillMaxWidth()]}>
+              <TextField.Label><UiText>Jahr</UiText></TextField.Label>
+              <TextField.TrailingIcon><UiText>▾</UiText></TextField.TrailingIcon>
+            </TextField>
+            <ExposedDropdownMenu expanded={menue} onDismissRequest={() => setMenue(false)}>
+              {jahre.map((menueJahr) => (
+                <DropdownMenuItem key={menueJahr} onClick={() => { setJahr(menueJahr); jahrFeld.value = String(menueJahr); setMenue(false); }}>
+                  <DropdownMenuItem.Text><UiText>{String(menueJahr)}</UiText></DropdownMenuItem.Text>
+                </DropdownMenuItem>
+              ))}
+            </ExposedDropdownMenu>
+          </ExposedDropdownMenuBox>
+          <Column verticalArrangement={{ spacedBy: 8 }}>
+            {[0, 4, 8].map((ersterMonat) => (
+              <Row key={ersterMonat} horizontalArrangement={{ spacedBy: 8 }}>
+                {MONAT.slice(ersterMonat, ersterMonat + 4).map((name, spalte) => {
+                  const sectionIndex = abschnittJeMonat.get(new Date(jahr, ersterMonat + spalte, 1).getTime());
+                  return (
+                    <FilterChip
+                      key={name}
+                      selected={jahr === start.getFullYear() && ersterMonat + spalte === start.getMonth()}
+                      enabled={sectionIndex !== undefined}
+                      onClick={() => { if (sectionIndex !== undefined) onMonat(sectionIndex); schliessen(); }}
+                      modifiers={[weight(1)]}
+                    >
+                      <FilterChip.Label><UiText style={{ textAlign: 'center' }} modifiers={[fillMaxWidth()]}>{name}</UiText></FilterChip.Label>
+                    </FilterChip>
+                  );
+                })}
+              </Row>
+            ))}
+          </Column>
+          <TextButton onClick={async () => { await schliessen(); onTag(); }}>
+            <UiText>Bestimmten Tag wählen</UiText>
+          </TextButton>
+        </Column>
+      </ModalBottomSheet>
+    </Host>
+  );
+}
+
+function Bogen({ haelfte, colors }: { haelfte: Tageshaelfte; colors: Colors }) {
+  const farbe = colors[haelfte];
   return (
     <>
       <Path d="M2 12.5A6 6 0 0 1 14 12.5" fill="none" stroke={farbe} strokeWidth={1.2} strokeDasharray="1.5 1.5" />
@@ -173,90 +251,61 @@ function Bogen({ haelfte, c }: { haelfte: Tageshaelfte; c: Colors }) {
   );
 }
 
-function Tagesbogen({ haelfte, c, groesse = 16 }: { haelfte: Auswahl; c: Colors; groesse?: number }) {
+function Tagesbogen({ haelfte, colors, groesse = 16 }: { haelfte: Auswahl; colors: Colors; groesse?: number }) {
   return (
     <Svg width={groesse} height={groesse} viewBox="0 0 16 16">
       {haelfte === 'beide' ? (
         <>
-          <G x={-1} y={-1.5} scale={11 / 16}><Bogen haelfte="vormittag" c={c} /></G>
-          <G x={6} y={5.5} scale={11 / 16}><Bogen haelfte="nachmittag" c={c} /></G>
+          <G x={-1} y={-1.5} scale={11 / 16}><Bogen haelfte="vormittag" colors={colors} /></G>
+          <G x={6} y={5.5} scale={11 / 16}><Bogen haelfte="nachmittag" colors={colors} /></G>
         </>
-      ) : <Bogen haelfte={haelfte} c={c} />}
+      ) : <Bogen haelfte={haelfte} colors={colors} />}
     </Svg>
   );
 }
 
-function Trend({ wert, bezug, c }: { wert: number; bezug?: number; c: Colors }) {
+function Trend({ wert, bezug, colors }: { wert: number; bezug?: number; colors: Colors }) {
   if (bezug === undefined) return null;
   const d = wert - bezug;
-  return <Text style={{ fontSize: 11, lineHeight: ZEILE.pfeil, color: d > 2 ? c.up : d < -2 ? c.down : c.sub }}>{d > 0 ? '▲' : d < 0 ? '▼' : '•'}{Math.abs(d)}</Text>;
+  return <Text style={{ fontSize: 11, lineHeight: ZEILE.pfeil, color: d > 2 ? colors.up : d < -2 ? colors.down : colors.sub }}>{d > 0 ? '▲' : d < 0 ? '▼' : '•'}{Math.abs(d)}</Text>;
 }
 
-/** Kennzahl und Auswahl der Tageshälfte; App.tsx setzt sie in die Titelzeile. */
-export function Kopf({ messungen, auswahl, onAuswahl, c }: { messungen: Messung[]; auswahl: Auswahl; onAuswahl: (a: Auswahl) => void; c: Colors }) {
-  const mittel = useMemo(() => zeitraum(filtern(messungen, auswahl), new Date()).mittel, [messungen, auswahl]);
+/** Mittel je Tageshälfte; Antippen filtert nach ihr, erneutes Antippen auf beide. App.tsx setzt es in die Titelzeile. */
+export function Kopf({ messungen, auswahl, onAuswahl, colors }: { messungen: Messung[]; auswahl: Auswahl; onAuswahl: (a: Auswahl) => void; colors: Colors }) {
   return (
-    <>
-      <View style={{ flex: 1, alignItems: 'center' }}>
-        <View>
-          <Text style={{ fontSize: 10, color: c.sub }}>∅ {TAGE} Tage:</Text>
-          <Text style={{ fontSize: 16, fontWeight: '700', color: c.text }}>
-            {mittel ? (
-              <>
-                <Text style={{ color: c.sys }}>{mittel.sys}</Text>/<Text style={{ color: c.dia }}>{mittel.dia}</Text>
-                <Text style={{ fontSize: 13, fontWeight: '400' }}>, </Text>
-                <Text style={{ fontSize: 11, fontWeight: '400', color: ROT }}>♥</Text>
-                <Text style={{ fontSize: 11.5, fontWeight: '400', color: c.sub }}>{mittel.puls}</Text>
-              </>
-            ) : '–'}
-          </Text>
-        </View>
-      </View>
-      <View style={{ width: 1, height: 28, backgroundColor: c.line, marginRight: 12 }} />
-      <AuswahlMenue auswahl={auswahl} onAuswahl={onAuswahl} c={c} />
-    </>
+    <View style={{ flex: 1, flexDirection: 'row', gap: 6 }}>
+      {(['vormittag', 'nachmittag'] as const).map((haelfte) => (
+        <Haelfte key={haelfte} messungen={messungen} haelfte={haelfte} an={auswahl === haelfte} onPress={() => onAuswahl(auswahl === haelfte ? 'beide' : haelfte)} colors={colors} />
+      ))}
+    </View>
   );
 }
 
-function AuswahlMenue({ auswahl, onAuswahl, c }: { auswahl: Auswahl; onAuswahl: (a: Auswahl) => void; c: Colors }) {
-  const knopf = useRef<View>(null);
-  const [offen, setOffen] = useState(false);
-  const [lage, setLage] = useState({ top: 0, right: 0 });
-  const { width } = useWindowDimensions();
-  const oeffnen = () => {
-    knopf.current?.measureInWindow((x, y, w, h) => setLage({ top: y + h + 4, right: width - x - w }));
-    setOffen(true);
-  };
+function Haelfte({ messungen, haelfte, an, onPress, colors }: { messungen: Messung[]; haelfte: Tageshaelfte; an: boolean; onPress: () => void; colors: Colors }) {
+  const mittel = useMemo(() => zeitraum(filtern(messungen, haelfte), new Date()).mittel, [messungen, haelfte]);
   return (
-    <>
-      <Pressable
-        ref={knopf}
-        onPress={oeffnen}
-        accessibilityRole="button"
-        accessibilityLabel={`Tageshälfte: ${LABEL[auswahl]}`}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: c.chip, borderRadius: 8, paddingVertical: 5, paddingLeft: 8, paddingRight: 6 }}
-      >
-        <Tagesbogen haelfte={auswahl} c={c} groesse={18} />
-        <Text style={{ fontSize: 10, color: c.sub }}>▾</Text>
-      </Pressable>
-      <Modal visible={offen} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setOffen(false)}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={() => setOffen(false)} accessibilityLabel="Auswahl schließen" />
-        <View style={{ position: 'absolute', ...lage, backgroundColor: c.bg, borderRadius: 8, padding: 4, elevation: 8 }}>
-          {AUSWAHL.map((a) => (
-            <Pressable
-              key={a}
-              onPress={() => { setOffen(false); onAuswahl(a); }}
-              accessibilityRole="button"
-              accessibilityLabel={LABEL[a]}
-              accessibilityState={{ selected: a === auswahl }}
-              style={{ paddingVertical: 9, paddingHorizontal: 10, borderRadius: 6, backgroundColor: a === auswahl ? c.chip : 'transparent' }}
-            >
-              <Tagesbogen haelfte={a} c={c} groesse={18} />
-            </Pressable>
-          ))}
-        </View>
-      </Modal>
-    </>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${LABEL[haelfte]}: ${mittel ? `∅ ${TAGE} Tage ${mittel.sys}/${mittel.dia}, Puls ${mittel.puls}` : 'keine Messung'}`}
+      accessibilityState={{ selected: an }}
+      style={{ flex: 1, alignItems: 'center', paddingVertical: 4, borderRadius: 8, borderWidth: 1, borderColor: an ? colors.text : colors.line, backgroundColor: an ? colors.chip : 'transparent' }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+        <Tagesbogen haelfte={haelfte} colors={colors} groesse={12} />
+        <Text style={{ fontSize: 10, color: colors.sub }}>{LABEL[haelfte]}</Text>
+      </View>
+      <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }}>
+        {mittel ? (
+          <>
+            <Text style={{ color: colors.sys }}>{mittel.sys}</Text>/<Text style={{ color: colors.dia }}>{mittel.dia}</Text>
+            <Text style={{ fontSize: 12, fontWeight: '400' }}>, </Text>
+            <Text style={{ fontSize: 10, fontWeight: '400', color: ROT }}>♥</Text>
+            <Text style={{ fontSize: 11, fontWeight: '400', color: colors.sub }}>{mittel.puls}</Text>
+          </>
+        ) : '–'}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -273,7 +322,7 @@ const Kachel = memo(function Kachel({ k, breite, children }: { k: number; breite
 });
 
 /** `TAGE` Tage, die in der Liste sichtbaren in der Mitte; am Anfang und Ende der Zeit an den Rand gerückt. */
-function Diagramm({ ms, von, heute, bereich, c }: { ms: Messung[]; von?: Date; heute: Date; bereich: RefObject<Bereich | undefined>; c: Colors }) {
+function Diagramm({ ms, von, heute, bereich, colors }: { ms: Messung[]; von?: Date; heute: Date; bereich: RefObject<Bereich | undefined>; colors: Colors }) {
   const [breite, setBreite] = useState(0);
   const [sichtbar, setSichtbar] = useState<[number, number] | null>(null);
   const verschiebung = useRef(new Animated.Value(0)).current;
@@ -304,14 +353,14 @@ function Diagramm({ ms, von, heute, bereich, c }: { ms: Messung[]; von?: Date; h
     for (let d = new Date(anfang); d.getTime() < bis; d = tagesbeginn(d, -1)) if (d.getDay() === 1) montage.push(d);
     return (
       <>
-        {[80, 140].map((v) => <Line key={v} x1={0} x2={x(bis)} y1={y(v)} y2={y(v)} stroke={c.line} strokeDasharray="3 3" />)}
-        {montage.map((d) => <SvgText key={d.getTime()} x={x(d.getTime())} y={H + 10} fontSize={8} fill={c.sub}>{datum(d)}</SvgText>)}
+        {[80, 140].map((v) => <Line key={v} x1={0} x2={x(bis)} y1={y(v)} y2={y(v)} stroke={colors.line} strokeDasharray="3 3" />)}
+        {montage.map((d) => <SvgText key={d.getTime()} x={x(d.getTime())} y={H + 10} fontSize={8} fill={colors.sub}>{datum(d)}</SvgText>)}
         {(['vormittag', 'nachmittag'] as const).map((h) => {
           const punkte = verlauf.filter((m) => tageshaelfte(m) === h);
           const [sys, dia] = (['sys', 'dia'] as const).map((k) => punkte.map((m) => [x(zeitpunkt(m).getTime()), y(m[k])]));
           return (
-            <G key={h} fill="none" stroke={c[h]} strokeWidth={1.2} strokeLinejoin="round">
-              <Polygon points={[...sys, ...[...dia].reverse()].join(' ')} fill={c[h]} fillOpacity={0.18} stroke="none" />
+            <G key={h} fill="none" stroke={colors[h]} strokeWidth={1.2} strokeLinejoin="round">
+              <Polygon points={[...sys, ...[...dia].reverse()].join(' ')} fill={colors[h]} fillOpacity={0.18} stroke="none" />
               <Polyline points={sys.join(' ')} />
               <Polyline points={dia.join(' ')} />
             </G>
@@ -319,7 +368,7 @@ function Diagramm({ ms, von, heute, bereich, c }: { ms: Messung[]; von?: Date; h
         })}
       </>
     );
-  }, [ms, anfang, bis, breite, c]);
+  }, [ms, anfang, bis, breite, colors]);
 
   // die Kacheln um den Ausschnitt, auch die, aus der die Animation kommt
   const kacheln: number[] = [];
@@ -335,7 +384,7 @@ function Diagramm({ ms, von, heute, bereich, c }: { ms: Messung[]; von?: Date; h
             {sichtbar && <View pointerEvents="none" style={{ position: 'absolute', top: 0, height: H, left: x(sichtbar[0]), width: x(sichtbar[1]) - x(sichtbar[0]), backgroundColor: 'rgba(229,57,70,0.16)' }} />}
           </Animated.View>
           <Svg width={24} height={H} pointerEvents="none" style={{ position: 'absolute', top: 0, right: 0 }}>
-            {[80, 140].map((v) => <SvgText key={v} x={24} y={y(v) - 2} fontSize={8} fill={c.sub} textAnchor="end">{v}</SvgText>)}
+            {[80, 140].map((v) => <SvgText key={v} x={24} y={y(v) - 2} fontSize={8} fill={colors.sub} textAnchor="end">{v}</SvgText>)}
           </Svg>
         </View>
       )}
@@ -344,18 +393,18 @@ function Diagramm({ ms, von, heute, bereich, c }: { ms: Messung[]; von?: Date; h
 }
 
 /** Ohne Bezug: Strich, wo ein Pfeil erwartet wird (Wochenzeile), sonst leer. */
-function Wertspalten({ w, bezug, c, groesse = 18, farbe = c.text, strich }: { w: Werte; bezug: Werte | null; c: Colors; groesse?: number; farbe?: string; strich?: boolean }) {
+function Wertspalten({ w, bezug, colors, groesse = 18, farbe = colors.text, strich }: { w: Werte; bezug: Werte | null; colors: Colors; groesse?: number; farbe?: string; strich?: boolean }) {
   return (['sys', 'dia', 'puls'] as const).map((k) => (
     <View key={k} style={{ flex: 1, alignItems: 'flex-end' }}>
       <Text style={{ fontSize: groesse, lineHeight: wertzeile(groesse), fontWeight: '700', color: farbe }}>{w[k]}</Text>
-      {bezug ? <Trend wert={w[k]} bezug={bezug[k]} c={c} /> : <Text style={{ fontSize: 11, lineHeight: ZEILE.pfeil, color: c.sub }}>{strich ? '–' : ' '}</Text>}
+      {bezug ? <Trend wert={w[k]} bezug={bezug[k]} colors={colors} /> : <Text style={{ fontSize: 11, lineHeight: ZEILE.pfeil, color: colors.sub }}>{strich ? '–' : ' '}</Text>}
     </View>
   ));
 }
 
-function Wochenzeile({ w, m, c }: { w: Woche; m: Masse; c: Colors }) {
+function Wochenzeile({ w, m, colors }: { w: Woche; m: Masse; colors: Colors }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginVertical: m.woche[0], marginHorizontal: -8, paddingTop: m.woche[1], paddingBottom: m.woche[2], paddingHorizontal: 8, borderRadius: 12, backgroundColor: c.chip }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginVertical: m.woche[0], marginHorizontal: -8, paddingTop: m.woche[1], paddingBottom: m.woche[2], paddingHorizontal: 8, borderRadius: 12, backgroundColor: colors.chip }}>
       <View style={{ width: VOR_WERTEN, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         {/* bleibt auch im Dunkelmodus hell */}
         <View style={{ width: BLATT, borderRadius: 8, overflow: 'hidden', backgroundColor: '#fff', alignSelf: 'center' }}>
@@ -363,28 +412,28 @@ function Wochenzeile({ w, m, c }: { w: Woche; m: Masse; c: Colors }) {
           <Text style={{ fontSize: 15, lineHeight: ZEILE.kw, fontWeight: '700', color: '#111', textAlign: 'center', paddingTop: 2, paddingBottom: 3 }}>{w.kw}</Text>
         </View>
         <View>
-          <Text numberOfLines={1} style={{ fontSize: 11, lineHeight: ZEILE.zeitraum, color: c.text }}>{datum(w.von)}–{datum(w.bis)}</Text>
-          <Text numberOfLines={1} style={{ fontSize: 10, lineHeight: ZEILE.anzahl, color: c.sub }}>{w.anzahl === 1 ? '1 Messung' : `${w.anzahl} Messungen`}</Text>
+          <Text numberOfLines={1} style={{ fontSize: 11, lineHeight: ZEILE.zeitraum, color: colors.text }}>{datum(w.von)}–{datum(w.bis)}</Text>
+          <Text numberOfLines={1} style={{ fontSize: 10, lineHeight: ZEILE.anzahl, color: colors.sub }}>{w.anzahl === 1 ? '1 Messung' : `${w.anzahl} Messungen`}</Text>
         </View>
       </View>
-      <Wertspalten w={w.mittel} bezug={w.vorwoche} c={c} groesse={16} farbe={c.mid} strich />
+      <Wertspalten w={w.mittel} bezug={w.vorwoche} colors={colors} groesse={16} farbe={colors.mid} strich />
     </View>
   );
 }
 
-function Kalenderblatt({ d, oben, c }: { d: Date; oben: number; c: Colors }) {
+function Kalenderblatt({ d, oben, colors }: { d: Date; oben: number; colors: Colors }) {
   return (
-    <View style={{ width: BLATT, borderRadius: 8, overflow: 'hidden', backgroundColor: c.chip, alignItems: 'stretch', alignSelf: 'flex-start', marginTop: oben }}>
+    <View style={{ width: BLATT, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.chip, alignItems: 'stretch', alignSelf: 'flex-start', marginTop: oben }}>
       <Text style={{ backgroundColor: ROT, color: '#fff', fontSize: 9, lineHeight: ZEILE.blattKopf, textAlign: 'center' }}>{WOCHENTAG[d.getDay()]}</Text>
-      <Text style={{ fontSize: 15, lineHeight: ZEILE.tag, fontWeight: '700', color: c.text, textAlign: 'center' }}>{d.getDate()}</Text>
-      <Text style={{ fontSize: 9, lineHeight: ZEILE.monat, color: c.sub, textAlign: 'center', paddingBottom: 1 }}>{MONAT[d.getMonth()]}</Text>
+      <Text style={{ fontSize: 15, lineHeight: ZEILE.tag, fontWeight: '700', color: colors.text, textAlign: 'center' }}>{d.getDate()}</Text>
+      <Text style={{ fontSize: 9, lineHeight: ZEILE.monat, color: colors.sub, textAlign: 'center', paddingBottom: 1 }}>{MONAT[d.getMonth()]}</Text>
     </View>
   );
 }
 
-type TagProps = { tag: Tag; vorWoche: boolean; offen: Set<number>; markiert: boolean; onToggle: (m: Messung) => void; onEdit: (p: Messpunkt) => void; onDelete: (p: Messpunkt) => void; m: Masse; c: Colors };
+type TagProps = { tag: Tag; vorWoche: boolean; offen: Set<number>; markiert: boolean; onToggle: (m: Messung) => void; onEdit: (p: Messpunkt) => void; onDelete: (p: Messpunkt) => void; m: Masse; colors: Colors };
 
-function Tageszeile({ tag, vorWoche, offen, markiert, onToggle, onEdit, onDelete, m: masse, c }: TagProps) {
+function Tageszeile({ tag, vorWoche, offen, markiert, onToggle, onEdit, onDelete, m: masse, colors }: TagProps) {
   const leuchten = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!markiert) return;
@@ -394,8 +443,8 @@ function Tageszeile({ tag, vorWoche, offen, markiert, onToggle, onEdit, onDelete
   const hinterlegt = leuchten.interpolate({ inputRange: [0, 1], outputRange: ['rgba(229,57,70,0)', 'rgba(229,57,70,0.4)'] });
   return (
     <Animated.View style={{ flexDirection: 'row', gap: 10, backgroundColor: hinterlegt }}>
-      {!vorWoche && <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 1, backgroundColor: c.line }} />}
-      <Kalenderblatt d={tag.tag} oben={masse.blatt} c={c} />
+      {!vorWoche && <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 1, backgroundColor: colors.line }} />}
+      <Kalenderblatt d={tag.tag} oben={masse.blatt} colors={colors} />
       <View style={{ flex: 1 }}>
         {tag.messungen.map((m, i) => {
           const auf = offen.has(m.punkte[0].id);
@@ -403,23 +452,23 @@ function Tageszeile({ tag, vorWoche, offen, markiert, onToggle, onEdit, onDelete
             <View key={m.punkte[0].id}>
               <Pressable onPress={() => onToggle(m)} accessibilityRole="button" accessibilityState={{ expanded: auf }} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingTop: masse.messung[0], paddingBottom: masse.messung[1] }}>
                 <View style={{ height: wertzeile(18), flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Tagesbogen haelfte={tageshaelfte(m)} c={c} />
+                  <Tagesbogen haelfte={tageshaelfte(m)} colors={colors} />
                   <View style={{ width: ZEIT, flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                    <Text style={{ fontSize: 13, color: c.sub }}>{uhr(zeitpunkt(m))}</Text>
-                    <Text accessibilityLabel={m.punkte.length === 1 ? '1 Messpunkt' : `${m.punkte.length} Messpunkte`} style={{ fontSize: 9, color: c.sub, backgroundColor: c.chip, borderRadius: 6, paddingHorizontal: 4, overflow: 'hidden' }}>{m.punkte.length}</Text>
+                    <Text style={{ fontSize: 13, color: colors.sub }}>{uhr(zeitpunkt(m))}</Text>
+                    <Text accessibilityLabel={m.punkte.length === 1 ? '1 Messpunkt' : `${m.punkte.length} Messpunkte`} style={{ fontSize: 9, color: colors.sub, backgroundColor: colors.chip, borderRadius: 6, paddingHorizontal: 4, overflow: 'hidden' }}>{m.punkte.length}</Text>
                   </View>
                 </View>
-                <Wertspalten w={m} bezug={tag.vorige[i]} c={c} />
+                <Wertspalten w={m} bezug={tag.vorige[i]} colors={colors} />
               </Pressable>
               {auf && (
-                <View style={{ backgroundColor: c.chip, borderRadius: 8, paddingHorizontal: 10 }}>
+                <View style={{ backgroundColor: colors.chip, borderRadius: 8, paddingHorizontal: 10 }}>
                   {m.punkte.map((p) => (
                     <Pressable key={p.id} onPress={() => onEdit(p)} onLongPress={() => onDelete(p)} accessibilityLabel={`Messpunkt ${uhr(new Date(p.zeit))}, ${p.sys}/${p.dia}, Puls ${p.puls}`} style={{ flexDirection: 'row', gap: 6, paddingVertical: masse.punkt }}>
-                      <Text style={{ width: 40, fontSize: 13, lineHeight: ZEILE.punkt, color: c.sub }}>{uhr(new Date(p.zeit))}</Text>
-                      {[p.sys, p.dia, p.puls].map((v, i) => <Text key={i} style={{ flex: 1, textAlign: 'right', fontSize: 14, lineHeight: ZEILE.punkt, color: c.text }}>{v}</Text>)}
+                      <Text style={{ width: 40, fontSize: 13, lineHeight: ZEILE.punkt, color: colors.sub }}>{uhr(new Date(p.zeit))}</Text>
+                      {[p.sys, p.dia, p.puls].map((v, i) => <Text key={i} style={{ flex: 1, textAlign: 'right', fontSize: 14, lineHeight: ZEILE.punkt, color: colors.text }}>{v}</Text>)}
                     </Pressable>
                   ))}
-                  <Text numberOfLines={1} style={{ fontSize: 11, lineHeight: ZEILE.hinweis, color: c.sub, paddingTop: masse.hinweis[0], paddingBottom: masse.hinweis[1] }}>Antippen zum Bearbeiten, lange drücken zum Löschen</Text>
+                  <Text numberOfLines={1} style={{ fontSize: 11, lineHeight: ZEILE.hinweis, color: colors.sub, paddingTop: masse.hinweis[0], paddingBottom: masse.hinweis[1] }}>Antippen zum Bearbeiten, lange drücken zum Löschen</Text>
                 </View>
               )}
             </View>
@@ -447,12 +496,12 @@ const RUHE = 150;
 
 type HenkelProps = {
   abschnitte: Abschnitt[]; sichtbar: RefObject<Sichtbar | undefined>;
-  onZiel: (d: Date) => Tag | undefined; onZiehen: (an: boolean, springt?: boolean) => void; c: Colors;
+  onZiel: (d: Date) => Tag | undefined; onZiehen: (an: boolean, springt?: boolean) => void; colors: Colors;
 };
 type Finger = { py: number; x: number };
 
 /** Fährt beim Scrollen aus; Ziehen springt von Tag zu Tag, jeder Tag gleich weit, mit einem Tick je Tag. */
-function Henkel({ abschnitte, sichtbar, onZiel, onZiehen, c }: HenkelProps) {
+function Henkel({ abschnitte, sichtbar, onZiel, onZiehen, colors }: HenkelProps) {
   const { width } = useWindowDimensions();
   const tage = useMemo(() => abschnitte.flatMap((a) => a.data.filter((z): z is Tag => z.art === 'tag')), [abschnitte]);
   const [hoehe, setHoehe] = useState(0);
@@ -582,8 +631,8 @@ function Henkel({ abschnitte, sichtbar, onZiel, onZiehen, c }: HenkelProps) {
         </Animated.View>
       </View>
       {blase && (
-        <View pointerEvents="none" style={{ position: 'absolute', right: 2 * HENKEL - 2, top: blase.y - 14, backgroundColor: c.tooltip, borderRadius: 4, paddingVertical: 4, paddingHorizontal: 8 }}>
-          <Text style={{ color: c.tooltipText, fontSize: 14, fontWeight: '500' }}>{blase.titel}</Text>
+        <View pointerEvents="none" style={{ position: 'absolute', right: 2 * HENKEL - 2, top: blase.y - 14, backgroundColor: colors.tooltip, borderRadius: 4, paddingVertical: 4, paddingHorizontal: 8 }}>
+          <Text style={{ color: colors.tooltipText, fontSize: 14, fontWeight: '500' }}>{blase.titel}</Text>
         </View>
       )}
     </View>

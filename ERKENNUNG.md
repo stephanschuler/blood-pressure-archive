@@ -8,8 +8,9 @@ stehen absichtlich keine Messwerte, keine Fotonamen und keine Datum-Wert-Paare, 
 
 ## 1. Kurzfassung
 
-Die App liest das Display des Medisana-Messgeräts klassisch, ohne trainierte KI und ohne
-Online-Dienst. Das Foto wird auf 1.200 px lange Seite verkleinert und in eigenen Worklet-Runtimes
+Die App liest das Display des Medisana-Messgeräts ohne Online-Dienst. Ohne aktives Netz liest sie
+klassisch, wie hier beschrieben; mit einem im Lern-Modus trainierten Netz ersetzt dieses das
+Segmentlesen je Weg (2.20). Das Foto wird auf 1.200 px lange Seite verkleinert und in eigenen Worklet-Runtimes
 dekodiert, bis zu drei Fotos zugleich, damit die Oberfläche bedienbar bleibt. Zwei unabhängige Wege suchen
 das Display und entzerren es auf 330 × 400 px: über die grüne START/STOP-Taste und über die
 Displayränder (Kantenvierecke, bewertet nach der Zahl ziffernartiger Flecken). In beiden
@@ -36,7 +37,7 @@ Wert: 177 richtig, 10 falsch, davon 5 als unsicher markiert.
 | 11:39 | Messlauf 1 (Taste + Raster) | 74,4 % gelesen | Abweisungen untersuchen |
 | 11:43 | Messlauf 2 (hellster Kanal, Schwelle je Ziffer) | 80,5 % | Handerfassung, dann Modell |
 | 12:05–14:21 | Handerfassung durch den Nutzer | 307 Fotos | Grundlage aller exakten Zahlen |
-| 14:30 | trainiertes Ziffernmodell | 92,2 % auf Testfotos | nur Vergleichswert |
+| 14:30 | trainiertes Ziffernmodell | 92,2 % auf Testfotos | damals nur Vergleichswert |
 | 14:42 | Tastensuche in drei Stufen | 81,5 %, 12 Fotos ohne Taste | übernommen |
 | 14:48 | andere Geräte | 5 bzw. 2–3 Fotos | zurückgestellt |
 | 15:01 | Display über Ränder (Stufe 1) + Raster | 85,0 % | übernommen |
@@ -50,6 +51,7 @@ Wert: 177 richtig, 10 falsch, davon 5 als unsicher markiert.
 | 18:14 | Regel: Erkennung blockiert JS-Thread | – | später überholt |
 | 18:43 | Vorab-Erkennung aller Fotos | Oberfläche hängt | Ursache: JS-Thread |
 | 19:05 | Worklet-Runtime (Bundle Mode) | 87,7 %, unverändert | übernommen, auf `main` |
+| Dez. 2026 | Ziffernleser in TypeScript, Lern-Modus | mehr gelesen, weniger still falsch | Netz ersetzt das Segmentlesen |
 
 ### 2.1 Recherche (ab 10:55)
 
@@ -146,10 +148,11 @@ Wert: 177 richtig, 10 falsch, davon 5 als unsicher markiert.
   Zwischen zwei Trainingsläufen schwanken die Werte um etwa ±1 Prozentpunkt. Auf den einfachen
   Testfotos zeigt Übereinstimmung mit dem Segmentverfahren nur Konsistenz, keine Richtigkeit:
   deren Werte stammen selbst vom Segmentverfahren. Kombination beider Verfahren brachte nichts.
-- **Entscheidung:** Nur Vergleichswert. Der Nutzer lehnt selbst trainierte KI ab (`CLAUDE.md`:
-  „Keine selbst trainierte KI ohne ausdrücklichen Wunsch“). Seine Begründung steht nicht im
+- **Entscheidung:** Nur Vergleichswert. Der Nutzer lehnte selbst trainierte KI damals ab (damals in
+  `CLAUDE.md`: „Keine selbst trainierte KI ohne ausdrücklichen Wunsch“). Seine Begründung steht nicht im
   Transkript; dort ist nur Claudes Bestätigung belegt: „Das trainierte Modell bleibt vorerst als
-  Vergleichswert liegen, in der App wird es nur auf deinen Wunsch verwendet.“
+  Vergleichswert liegen, in der App wird es nur auf deinen Wunsch verwendet.“ Seit 3.12.2026
+  wünscht der Nutzer trainierte Netze (2.20).
 - **Lehre:** Der Zwischenspeicher der ausgeschnittenen Ziffern (`cells.npz`) hielt nach einer
   Änderung der Entzerrung alte Ausschnitte. Er muss nach solchen Änderungen gelöscht werden.
 - **Dateien:** `cells.py`, `train.py`, Dockerfile mit PyTorch.
@@ -354,6 +357,17 @@ Wert: 177 richtig, 10 falsch, davon 5 als unsicher markiert.
   Worklet-Runtime statt im JS-Thread“).
 - Die 50-ms-Pause vor jeder Erkennung, die vorher der Oberfläche Luft verschaffte, entfiel.
 
+### 2.20 Ziffernleser in TypeScript und Lern-Modus (Dezember 2026)
+
+- **Was:** Das Modell aus 2.7, neu in TypeScript (`app/src/erkennung/ziffernleser.ts`), trainiert
+  im Chrome am Mac an den Fotos der App; das Handy liefert sie im Lern-Modus über WLAN und
+  übernimmt das Netz. Kein Online-Dienst, kein Training auf dem Handy.
+- **Entscheidung:** Mit aktivem Netz ersetzt es das Segmentlesen je Weg; Displaysuche,
+  Plausibilität und Kombination bleiben. Am Archiv gegen die Handerfassung gemessen: mehr gelesen
+  und weniger still falsch als klassisch, Ergänzen statt Ersetzen schlechter. Ohne Netz liest die
+  App klassisch, `make test-archiv` misst nur diesen Weg.
+- **Details und Messwerte:** `TECHNOLOGIE.md`, „Ziffernleser in TypeScript“ und „Lern-Modus“.
+
 ---
 
 ## 3. Wie das Verfahren heute funktioniert
@@ -366,7 +380,7 @@ Foto (Kamera oder Galerie)
   │                              Base64 → Uint8Array
   ▼ runOnRuntimeAsync(…) ── eine von bis zu drei Worklet-Runtimes ──────────────────────────
   │ image.ts:decodeJpeg          jpeg-js → RGB
-  │ messwerte.ts:readValues
+  │ messwerte.ts:readPhoto → readValues (ohne Netz; mit Netz readCells, siehe 2.20)
   │   ├─ display.ts:viaButton    grüne Taste → grober Ausschnitt → Glaskanten → 330×400
   │   └─ display.ts:viaEdges     Kantenvierecke → Entzerrung → Fleckenzahl → bestes 330×400
   │   je Ergebnis: segments.ts:measures → decode(margin 0) → plausible
@@ -532,6 +546,7 @@ Messrichtung quer dazu fest.
   | Node, Archivtest (12 Prozesse parallel laut `Makefile`) | Median 0,7 s, max. 1,4 s | Transkript ef0c017b |
   | Hermes am Mac, nur Lesen (`make hermes`) | 2,7 s | `TECHNOLOGIE.md` |
   | Galaxy S22, nur Lesen, vor dem Umbau für Hermes | 8,0 s, dazu 1,0 s Verkleinern und Dekodieren | `TECHNOLOGIE.md` |
+  | Galaxy S22, mit Netz, gesamt | etwa 3 s | `TECHNOLOGIE.md` |
 
 ### 3.12 Qualitätssicherung
 
@@ -543,7 +558,7 @@ Messrichtung quer dazu fest.
 | `make test` → `app/tests-ui/App.test.tsx` | Oberfläche, `recognize()` als Attrappe | künstlich |
 | `make test` → `app/tests-ui/foto.test.ts` | `recognize()`: höchstens drei zugleich, Verkleinern nacheinander, Runtime frei nach Fehler; Runtime und Manipulator als Attrappe | künstlich |
 | `make test` → `app/tests-ui/queue.test.ts` | Erkennung scheitert → leere Felder zur Bestätigung; `recognize()` als Attrappe | künstlich |
-| `make test-archiv` | 1.510 Fotos, Grenzwerte ≥ 87,5 % gelesen, ≤ 5 unmarkiert falsch; Vergleich mit Python, wenn `referenz.csv` vorliegt | lokal, `daten/` |
+| `make test-archiv` | nur klassischer Weg; 1.510 Fotos, Grenzwerte ≥ 87,5 % gelesen, ≤ 5 unmarkiert falsch; Vergleich mit Python, wenn `referenz.csv` vorliegt | lokal, `daten/` |
 
 Die künstlichen Displays halten Geistersegmente unter der Untergrenze von 12 % Kontrast; sonst
 liest eine leere Hunderterstelle als 1. Auf echten Fotos leistet das der hellste Farbkanal.
@@ -617,7 +632,7 @@ Nicht im Repo, bis auf `auswertung_ts.py`, `export_klein.py` und `Dockerfile` de
 | `segments.py` | Raster, Segmentmessung, Dekodierung |
 | `messlauf.py`, `messlauf2.py` | Messläufe am Archiv, Tabellenabgleich |
 | `erfassen.py` | Erfassungsseite der Handerfassung |
-| `cells.py`, `train.py` | Ziffernmodell (nur Vergleichswert) |
+| `cells.py`, `train.py` | Ziffernmodell, Vorlage für `ziffernleser.ts` und `app/training/` |
 | `ocr_libs.py`, `ocr_paddle.py`, `ocr.Dockerfile`, `paddle.Dockerfile` | OCR-Vergleich (verworfen) |
 | `referenz.py`, `auswertung_ts.py`, `export_klein.py` | Abgleich TypeScript gegen Python, Archivtest |
 | `dev_*.py` | Übersichtsbilder und Einzelmessungen (Mittelwertbild, Abweisungen, Margin, Pulsschwelle, Fehlerfälle) |

@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 // Oberfläche mit echter SQLite-Datenbank (node:sqlite); Kamera, Bildauswahl und Erkennung sind Attrappen.
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { Alert, Appearance, BackHandler, Dimensions, SectionList } from 'react-native';
 
 import type { Reading } from '../src/erkennung/messwerte';
@@ -16,26 +16,65 @@ import * as datenbank from '../src/datenbank';
 import * as db from '../src/db';
 import * as fotoModule from '../src/foto';
 import { memoryDb } from '../tests/sqlite';
+import Lernmodus from '../modules/lernmodus';
 
 // db.ts öffnet die Datenbank einmal beim Laden; die Attrappe leitet an die Datenbank des laufenden Tests weiter
 declare global { var testDb: ReturnType<typeof memoryDb>; var sicherung: ReturnType<typeof memoryDb> & { closeSync: jest.Mock }; }
 jest.mock('expo-sqlite', () => ({
   deserializeDatabaseSync: () => globalThis.sicherung,
   openDatabaseSync: () => new Proxy({}, {
-    // App.tsx migriert schon beim Laden, vor beforeEach: dann erste Datenbank hier anlegen
-    get: (_, k: string) => (...a: unknown[]) => ((globalThis.testDb ??= require('../tests/sqlite').memoryDb()) as any)[k](...a),
+    // App.tsx migriert schon beim Laden, vor beforeEach: dann erste Datenbank hier anlegen.
+    // memoryDb() hängt fotos selbst an, das ATTACH aus db.ts entfällt.
+    get: (_, method: string) => (...parameters: unknown[]) => method === 'execSync' && /^ATTACH/.test(parameters[0] as string) ? undefined
+      : ((globalThis.testDb ??= require('../tests/sqlite').memoryDb()) as any)[method](...parameters),
   }),
 }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
-jest.mock('../src/foto', () => ({ takePhoto: jest.fn(), importPhotos: jest.fn(), pendingPhotos: jest.fn(), recognize: jest.fn(), discard: jest.fn() }));
+jest.mock('../src/foto', () => ({ takePhoto: jest.fn(), importPhotos: jest.fn(), pendingPhotos: jest.fn(), recognize: jest.fn(), discard: jest.fn(), jpeg: jest.fn() }));
 jest.mock('expo-file-system', () => ({
   Directory: { pickDirectoryAsync: jest.fn() },
   File: Object.assign(jest.fn(() => ({ uri: 'file:///cache/datei', create: jest.fn(), write: jest.fn(), bytes: async () => new Uint8Array([37]), delete: jest.fn() })), { pickFileAsync: jest.fn() }),
   Paths: { cache: 'cache' },
 }));
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn() }));
+// Kotlin-Modul: Zustand und Ereignisse nachgebildet, ohne Server; `ausloesen` spielt eine Anfrage ein
+jest.mock('../modules/lernmodus', () => {
+  const hoererJeName = new Map<string, Set<Function>>();
+  const ausloesen = (name: string, wert: unknown) => hoererJeName.get(name)?.forEach((hoerer) => hoerer(wert));
+  let adresse: string | null = null;
+  const melden = (neueAdresse: string | null) => { adresse = neueAdresse; ausloesen('onZustand', { adresse }); };
+  return { __esModule: true, default: {
+    adresse: () => adresse,
+    fingerabdruck: () => '3F A0 12 9C 44 D1 7B E2',
+    start: async () => { melden('192.168.1.20:8443'); return adresse; },
+    stop: () => melden(null),
+    antworten: jest.fn(),
+    koppeln: jest.fn(),
+    exif: jest.fn(),
+    ausloesen,
+    addListener: (name: string, hoerer: Function) => {
+      hoererJeName.set(name, (hoererJeName.get(name) ?? new Set()).add(hoerer));
+      return { remove: () => hoererJeName.get(name)!.delete(hoerer) };
+    },
+  } };
+});
 jest.mock('expo-print', () => ({ printToFileAsync: jest.fn(async () => ({ uri: 'file:///cache/druck.pdf' })) }));
 jest.mock('@react-native-community/datetimepicker', () => ({ DateTimePickerAndroid: { open: jest.fn() } }));
+// Compose rendert nativ und ist in Jest leer: Chips und Menüeinträge werden Pressables
+jest.mock('@expo/ui/jetpack-compose', () => {
+  const { createElement } = require('react');
+  const { Pressable, Text, View } = require('react-native');
+  const huelle = () => ({ children }: any) => createElement(View, null, children);
+  const knopf = () => Object.assign(
+    ({ children, onClick, enabled = true, selected }: any) => createElement(Pressable, { onPress: onClick, disabled: !enabled, accessibilityState: { disabled: !enabled, selected } }, children),
+    { Label: huelle(), Text: huelle() },
+  );
+  return {
+    Host: huelle(), ModalBottomSheet: ({ children }: any) => createElement(View, { testID: 'monatswahl' }, children), Column: huelle(), Row: huelle(), ExposedDropdownMenuBox: huelle(), ExposedDropdownMenu: huelle(),
+    Text, TextField: () => null, FilterChip: knopf(), DropdownMenuItem: knopf(), TextButton: knopf(), useNativeState: (value: unknown) => ({ value }),
+  };
+});
+jest.mock('@expo/ui/jetpack-compose/modifiers', () => ({ fillMaxWidth: () => ({}), menuAnchor: () => ({}), padding: () => ({}), weight: () => ({}) }));
 
 const foto = fotoModule as jest.Mocked<typeof fotoModule>;
 const FOTO: Foto = { uri: 'file:///cache/foto.jpg', zeit: new Date('2026-01-01T07:00:00Z'), zeitAngenommen: false, temporaer: true };
@@ -46,7 +85,10 @@ beforeEach(() => {
   globalThis.testDb = memoryDb();
   db.migrate();
   foto.pendingPhotos.mockResolvedValue([]);
+  foto.jpeg.mockResolvedValue(new Uint8Array([0xff, 0xd8]));
 });
+
+const aufgehoben = () => globalThis.testDb.getAllSync<{ zeit: string; sys: number | null; dia: number | null; puls: number | null }>('SELECT zeit, sys, dia, puls FROM fotos.foto ORDER BY id');
 
 test('beim Start liegengebliebene Aufnahme: gleich zur Bestätigung', async () => {
   foto.pendingPhotos.mockResolvedValue([FOTO]);
@@ -93,7 +135,8 @@ test('Foto aufnehmen, unsicheres Feld markiert, speichern, Messung in der Liste'
   expect(await screen.findByLabelText('1 Messpunkt')).toBeOnTheScreen();
   expect(screen.getAllByText('128').length).toBeGreaterThan(0);
   expect(foto.discard).toHaveBeenCalledWith(FOTO);
-  expect(screen.queryByText('Import fertig')).toBeNull();
+  expect(await screen.findByText('Aufnahme fertig')).toBeOnTheScreen();
+  expect(screen.getByText('1 übernommen')).toBeOnTheScreen();
 });
 
 test('Speichern erst, wenn alle Felder gefüllt sind', async () => {
@@ -150,19 +193,21 @@ test('Messpunkt lange drücken, Rückfrage bestätigen: gelöscht', async () => 
   expect(db.listMessungen()).toEqual([]);
 });
 
-test('Umschalter Tageshälfte filtert die Liste und wird gespeichert; Messung klappt auf', async () => {
+test('Kachel Tageshälfte filtert, erneutes Tippen hebt den Filter auf, die Liste und wird gespeichert; Messung klappt auf', async () => {
   db.insertMesspunkt({ zeit: new Date(2026, 0, 1, 7).toISOString(), sys: 130, dia: 85, puls: 60 });
   db.insertMesspunkt({ zeit: new Date(2026, 0, 1, 19).toISOString(), sys: 140, dia: 90, puls: 70 });
   db.insertMesspunkt({ zeit: new Date(2026, 0, 1, 19, 2).toISOString(), sys: 144, dia: 92, puls: 72 });
   await render(<App />);
   expect(screen.getByLabelText('1 Messpunkt')).toBeOnTheScreen();
   expect(screen.getByLabelText('2 Messpunkte')).toBeOnTheScreen();
-  await fireEvent.press(screen.getByRole('button', { name: 'Tageshälfte: Beide' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Vormittag' }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Vormittag/ }));
   expect(screen.queryByLabelText('2 Messpunkte')).toBeNull();
   expect(db.getSetting('tageshaelfte')).toBe('vormittag');
-  await fireEvent.press(screen.getByRole('button', { name: 'Tageshälfte: Vormittag' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Nachmittag' }));
+  expect(screen.getByRole('button', { name: /^Vormittag/, selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: /^Vormittag/ }));
+  expect(screen.getByLabelText('2 Messpunkte')).toBeOnTheScreen();
+  expect(db.getSetting('tageshaelfte')).toBe('beide');
+  await fireEvent.press(screen.getByRole('button', { name: /^Nachmittag/ }));
   expect(screen.queryByLabelText('1 Messpunkt')).toBeNull();
   expect(screen.queryByLabelText(/^Messpunkt/)).toBeNull();
   await fireEvent.press(screen.getByLabelText('2 Messpunkte'));
@@ -195,6 +240,179 @@ test('Seitenleiste: Akzente wählen und speichern', async () => {
   await fireEvent.press(screen.getByRole('button', { name: 'Gold und Petrol' }));
   expect(db.getSetting('akzent')).toBe('7');
   expect(screen.getByRole('button', { name: 'Gold und Petrol', selected: true })).toBeOnTheScreen();
+});
+
+test('Seitenleiste: Lern-Modus an zeigt die Adresse, aus nimmt sie weg', async () => {
+  await render(<App />);
+  await fireEvent.press(screen.getByLabelText('Menü'));
+  await fireEvent.press(screen.getByRole('tab', { name: 'Lernen' }));
+  expect(screen.getByRole('button', { name: 'Aus', selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'An' }));
+  expect(await screen.findByText('https://192.168.1.20:8443')).toBeOnTheScreen();
+  expect(screen.getByText('Zertifikat 3F A0 12 9C 44 D1 7B E2 …')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'An', selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Aus' }));
+  expect(screen.queryByText(/^https:/)).toBeNull();
+  expect(screen.queryByText(/^Zertifikat/)).toBeNull();
+});
+
+test('Lern-Modus: Anfragen beantwortet die App auch bei geschlossener Seitenleiste', async () => {
+  await render(<App />);
+  const modul = Lernmodus as typeof Lernmodus & { antworten: jest.Mock; ausloesen: (name: string, wert: unknown) => void };
+  modul.ausloesen('onAnfrage', { id: '7', method: 'GET', path: '/info', query: null, headers: {}, datei: null });
+  await waitFor(() => expect(modul.antworten).toHaveBeenCalledWith('7', { status: 200, json: '{"version":"Entwicklung"}' }));
+});
+
+test('Lern-Modus: Kopplung zeigt den Code, Ja geht an Kotlin, Ende schließt den Dialog', async () => {
+  await render(<App />);
+  const modul = Lernmodus as typeof Lernmodus & { koppeln: jest.Mock; ausloesen: (name: string, wert: unknown) => void };
+  await act(async () => modul.ausloesen('onKopplung', { code: 'K7MPX2' }));
+  expect(screen.getByText('Bist das du?')).toBeOnTheScreen();
+  expect(screen.getByText('K7MPX2')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Ja' }));
+  expect(modul.koppeln).toHaveBeenCalledWith('K7MPX2', true);
+  await act(async () => modul.ausloesen('onKopplung', { code: null }));
+  expect(screen.queryByText('Bist das du?')).toBeNull();
+});
+
+test.each([
+  ['Nein', () => fireEvent.press(screen.getByRole('button', { name: 'Nein' }))],
+  // Zurück-Taste: Android ruft onRequestClose des Modals
+  ['Zurück-Taste', () => fireEvent(screen.getByText('Bist das du?'), 'requestClose')],
+])('Lern-Modus: Kopplung mit %s lehnt ab', async (_, ablehnen) => {
+  await render(<App />);
+  const modul = Lernmodus as typeof Lernmodus & { koppeln: jest.Mock; ausloesen: (name: string, wert: unknown) => void };
+  await act(async () => modul.ausloesen('onKopplung', { code: 'K7MPX2' }));
+  await ablehnen();
+  expect(modul.koppeln).toHaveBeenCalledTimes(1);
+  expect(modul.koppeln).toHaveBeenCalledWith('K7MPX2', false);
+});
+
+const lernmodus = Lernmodus as typeof Lernmodus & { antworten: jest.Mock; ausloesen: (name: string, wert: unknown) => void };
+// toEqual auf 0,5 MB braucht Sekunden
+const gleich = (actual: Uint8Array, expected: Uint8Array) => Buffer.from(actual).equals(Buffer.from(expected));
+/** Gewichte im Format 1, alle 0. */
+const GEWICHTE = (() => { const bytes = new Uint8Array(489_520); bytes[0] = 1; return bytes; })();
+const netzSenden = async (id: string, kopf: object, gewichte = GEWICHTE) => {
+  (File as unknown as jest.Mock).mockImplementationOnce(() => ({ bytes: async () => gewichte }));
+  await act(async () => lernmodus.ausloesen('onAnfrage', { id, method: 'PUT', path: '/netze/leser', query: null, headers: { 'x-netz': JSON.stringify(kopf) }, datei: 'file:///cache/anfrage.tmp' }));
+  await waitFor(() => expect(lernmodus.antworten).toHaveBeenCalledWith(id, expect.anything()));
+  return lernmodus.antworten.mock.calls.find(([anfrageId]) => anfrageId === id)![1];
+};
+const zaehlung = (gelesen: number, stillFalsch: number) => ({ gelesen, richtig: gelesen - stillFalsch, falsch: stillFalsch, stillFalsch });
+const begleitdaten = (stillFalsch: number) => ({ zeit: '2026-12-04T10:00:00.000Z', bis: 0, kennzahlen: { fotos: 300, klassisch: zaehlung(280, 2), aktiv: null, neu: zaehlung(285, stillFalsch), test: true } });
+
+test('Netz empfangen: Modal mit Kennzahlen, Übernehmen macht es aktiv, Seite „Lernen“ schaltet zurück', async () => {
+  await render(<App />);
+  expect(await netzSenden('n1', begleitdaten(1))).toEqual({ status: 202, json: '{"grund":null}' });
+  expect(screen.getByText('Netz empfangen')).toBeOnTheScreen();
+  expect(screen.getByText('gelesen 285 von 300 · still falsch 1')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Übernehmen' }));
+  expect(screen.queryByText('Netz empfangen')).toBeNull();
+  const [netz] = datenbank.listNetze(globalThis.testDb, 'leser');
+  expect(netz).toMatchObject({ aktiv: true, bis: 0, format: 1, app: 'Entwicklung' });
+  expect(gleich(datenbank.getAktivesNetz(globalThis.testDb, 'leser')!.gewichte, GEWICHTE)).toBe(true);
+
+  await fireEvent.press(screen.getByLabelText('Menü'));
+  await fireEvent.press(screen.getByRole('tab', { name: 'Lernen' }));
+  expect(screen.getByRole('button', { name: /^Netz vom 4\.12\.2026.*\(Test\)$/, selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Klassisch' }));
+  expect(screen.getByRole('button', { name: 'Klassisch', selected: true })).toBeOnTheScreen();
+  expect(datenbank.getAktivesNetz(globalThis.testDb, 'leser')).toBeNull();
+});
+
+test('neue Fotos seit dem Training: Zahl am Menü und am Reiter „Lernen“, Menü öffnet wie gewohnt; ein Netz bis zum letzten Foto nimmt sie weg', async () => {
+  for (const zeit of ['2026-12-01T07:00:00Z', '2026-12-02T07:00:00Z']) db.insertFoto({ zeit, sys: null, dia: null, puls: null, jpeg: new Uint8Array([0xff, 0xd8]) });
+  await render(<App />);
+  expect(screen.getByHintText('2 neue Fotos zum Lernen')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByLabelText('Menü'));
+  expect(screen.getByRole('tab', { name: 'Lernen', selected: false })).toBeOnTheScreen();
+  expect(screen.getAllByHintText('2 neue Fotos zum Lernen')).toHaveLength(2);
+  expect(screen.getByLabelText('2 Fotos zum Nachlernen')).toBeOnTheScreen();
+  await netzSenden('n4', { ...begleitdaten(1), bis: 2 });
+  await fireEvent.press(screen.getByRole('button', { name: 'Übernehmen' }));
+  expect(screen.queryByHintText(/neue Fotos/)).toBeNull();
+});
+
+test('Netz empfangen: verletzte Regel warnt, Übernehmen bleibt möglich', async () => {
+  await render(<App />);
+  expect(await netzSenden('n2', begleitdaten(3))).toEqual({ status: 202, json: '{"grund":"Mehr still falsch als das klassische Lesen: 3 statt 2."}' });
+  expect(screen.getByText('Schlechter als bisher: Mehr still falsch als das klassische Lesen: 3 statt 2.')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Übernehmen' })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Verwerfen' }));
+  expect(screen.queryByText('Netz empfangen')).toBeNull();
+  expect(datenbank.listNetze(globalThis.testDb, 'leser')).toEqual([]);
+});
+
+test('Netz empfangen: falsches Format ist 422 ohne Modal', async () => {
+  await render(<App />);
+  const antwort = await netzSenden('n3', begleitdaten(1), new Uint8Array(8));
+  expect(antwort.status).toBe(422);
+  expect(JSON.parse(antwort.json).fehler).toMatch(/expected 489520 bytes/);
+  expect(screen.queryByText('Netz empfangen')).toBeNull();
+});
+
+test('aktives Netz holen: ohne 204, sonst Gewichte als Datei', async () => {
+  await render(<App />);
+  lernmodus.ausloesen('onAnfrage', { id: 'a1', method: 'GET', path: '/netze/leser/aktiv', query: null, headers: {}, datei: null });
+  await waitFor(() => expect(lernmodus.antworten).toHaveBeenCalledWith('a1', { status: 204 }));
+  const id = datenbank.insertNetz(globalThis.testDb, { ...begleitdaten(1), art: 'leser', app: 'x', format: 1, gewichte: GEWICHTE });
+  datenbank.setAktivesNetz(globalThis.testDb, 'leser', id);
+  const write = jest.fn();
+  (File as unknown as jest.Mock).mockImplementationOnce((_, name) => ({ uri: `file:///cache/${name}`, create: jest.fn(), write }));
+  lernmodus.ausloesen('onAnfrage', { id: 'a2', method: 'GET', path: '/netze/leser/aktiv', query: null, headers: {}, datei: null });
+  await waitFor(() => expect(lernmodus.antworten).toHaveBeenCalledWith('a2', { status: 200, datei: `file:///cache/netz-${id}.bin` }));
+  expect(gleich(write.mock.calls[0][0], GEWICHTE)).toBe(true);
+});
+
+test('Archivfotos: Werte aus Tabelle oder Messpunkt, verkleinert wie bei der Aufnahme, zweites Mal schon da; Fortschritt im Dialog', async () => {
+  await render(<App />);
+  const modul = lernmodus as typeof lernmodus & { exif: jest.Mock };
+  modul.exif.mockReturnValue({ DateTimeOriginal: '2025:08:05 08:02:40', OffsetTimeOriginal: '+02:00' });
+  db.insertMesspunkt({ zeit: '2025-08-05T06:02:40.000Z', sys: 128, dia: 85, puls: 64 });
+  const anfrage = async (id: string, method: string, kopf?: object) => {
+    const headers = kopf ? { 'x-foto': JSON.stringify(kopf) } : {};
+    await act(async () => lernmodus.ausloesen('onAnfrage', { id, method, path: '/archiv', query: null, headers, datei: kopf && 'file:///cache/anfrage.tmp' }));
+    await waitFor(() => expect(lernmodus.antworten).toHaveBeenCalledWith(id, expect.anything()));
+    return lernmodus.antworten.mock.calls.find(([anfrageId]) => anfrageId === id)![1];
+  };
+  expect(await anfrage('h1', 'PUT', { datei: 'a.jpg', nr: 1, gesamt: 4 })).toEqual({ status: 201, json: '{"quelle":"messpunkt"}' });
+  expect(screen.getByText('Archivfotos kommen an: 1 von 4')).toBeOnTheScreen();
+  expect(foto.jpeg).toHaveBeenCalledWith({ uri: 'file:///cache/anfrage.tmp', zeit: new Date('2025-08-05T06:02:40Z'), zeitAngenommen: false, temporaer: false });
+  expect(modul.exif).toHaveBeenCalledWith('file:///cache/anfrage.tmp');
+  expect(await anfrage('h2', 'PUT', { datei: 'b.jpg', nr: 2, gesamt: 4, werte: [130, 90, 70] })).toEqual({ status: 201, json: '{"quelle":"tabelle"}' });
+  // ohne Render von Main, Menü zu
+  expect(screen.getByHintText('2 neue Fotos zum Lernen')).toBeOnTheScreen();
+  modul.exif.mockReturnValue({});
+  expect(await anfrage('h3', 'PUT', { datei: 'c.jpg', nr: 3, gesamt: 4 })).toEqual({ status: 422, json: '{"fehler":"no EXIF time"}' });
+  expect(await anfrage('h4', 'PUT', { datei: 'a.jpg', nr: 4, gesamt: 4 })).toEqual({ status: 200, json: '{"schonDa":true}' });
+  expect(await anfrage('h5', 'GET')).toEqual({ status: 200, json: '["a.jpg","b.jpg"]' });
+  expect(globalThis.testDb.getAllSync('SELECT zeit, sys, dia, puls, datei FROM fotos.foto ORDER BY id')).toEqual([
+    { zeit: '2025-08-05T06:02:40.000Z', sys: 128, dia: 85, puls: 64, datei: 'a.jpg' },
+    { zeit: '2025-08-05T06:02:40.000Z', sys: 130, dia: 90, puls: 70, datei: 'b.jpg' },
+  ]);
+  expect(screen.getByText('Archivfotos übernommen: 4 von 4')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'OK' }));
+  expect(screen.queryByText(/^Archivfotos/)).toBeNull();
+});
+
+test('Archiv-Fortschritt: Ausblenden hält bis zum Ende des Laufs, ein neuer Lauf zeigt ihn wieder', async () => {
+  await render(<App />);
+  (lernmodus as typeof lernmodus & { exif: jest.Mock }).exif.mockReturnValue({ DateTimeOriginal: '2025:08:05 08:02:40' });
+  const archivfoto = (nummer: number, gesamt: number) => act(async () => lernmodus.ausloesen('onAnfrage', {
+    id: `p${nummer}`, method: 'PUT', path: '/archiv', query: null, datei: 'file:///cache/anfrage.tmp',
+    headers: { 'x-foto': JSON.stringify({ datei: `${gesamt}-${nummer}.jpg`, nr: nummer, gesamt }) },
+  }));
+  await archivfoto(1, 3);
+  expect(screen.getByText('Archivfotos kommen an: 1 von 3')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Ausblenden' }));
+  await archivfoto(2, 3);
+  expect(screen.queryByText(/^Archivfotos/)).toBeNull();
+  await archivfoto(3, 3);
+  expect(screen.getByText('Archivfotos übernommen: 3 von 3')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'OK' }));
+  await archivfoto(1, 2);
+  expect(screen.getByText('Archivfotos kommen an: 1 von 2')).toBeOnTheScreen();
 });
 
 /** Zurück-Taste nachbilden: angemeldete Handler abfangen, den zuletzt angemeldeten auslösen. */
@@ -416,7 +634,7 @@ test('Import eines schon gespeicherten Messpunkts: ohne Bestätigung übersprung
 test('Import fertig: Snackbar zählt übernommen, schon da und verworfen getrennt; OK schließt', async () => {
   db.insertMesspunkt({ zeit: FOTO.zeit.toISOString(), sys: 128, dia: 85, puls: 64 });
   // das erste trägt Zeit und Werte des schon gespeicherten Messpunkts
-  const galerie = [7, 12, 19].map((h) => ({ ...FOTO, uri: `file:///cache/${h}.jpg`, zeit: new Date(Date.UTC(2026, 0, 1, h)), temporaer: false }));
+  const galerie = [7, 12, 19].map((hour) => ({ ...FOTO, uri: `file:///cache/${hour}.jpg`, zeit: new Date(Date.UTC(2026, 0, 1, hour)), temporaer: false }));
   foto.importPhotos.mockResolvedValue(galerie);
   foto.recognize.mockResolvedValue({ values: [128, 85, 64], uncertain: [false, false, false] } as Reading);
   await render(<App />);
@@ -451,14 +669,30 @@ test('gleiche Zeit, andere erkannte Werte: Bestätigung wie gewohnt', async () =
   expect(db.listMessungen()[0].punkte).toHaveLength(1);
 });
 
-test('Monatskopf öffnet den Datumswähler; Tag ohne Messung: Sprung zum Tag davor mit Hinweis', async () => {
+test('Monatskopf öffnet die Monatswahl: Jahr wählen, Monat ohne Messung gesperrt, Sprung zum Monatskopf', async () => {
+  db.insertMesspunkt({ zeit: new Date(2026, 0, 3, 7).toISOString(), sys: 140, dia: 90, puls: 70 });
+  db.insertMesspunkt({ zeit: new Date(2025, 2, 10, 7).toISOString(), sys: 130, dia: 85, puls: 60 });
+  const scroll = jest.spyOn(SectionList.prototype, 'scrollToLocation').mockImplementation(() => {});
+  await render(<App />);
+  await fireEvent.press(screen.getByText('Januar 2026'));
+  const blatt = within(screen.getByTestId('monatswahl'));
+  await fireEvent.press(blatt.getByText('2025'));
+  expect(blatt.getByText('Feb')).toBeDisabled();
+  await fireEvent.press(blatt.getByText('Mär'));
+  // Abschnitte neueste zuerst: 1 ist März 2025; itemIndex 0 ist sein Monatskopf
+  expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ sectionIndex: 1, itemIndex: 0 }));
+  await waitFor(() => expect(screen.queryByTestId('monatswahl')).toBeNull());
+});
+
+test('Monatswahl: bestimmter Tag über den Datumswähler; Tag ohne Messung: Sprung zum Tag davor mit Hinweis', async () => {
   db.insertMesspunkt({ zeit: new Date(2026, 0, 1, 7).toISOString(), sys: 130, dia: 85, puls: 60 });
   db.insertMesspunkt({ zeit: new Date(2026, 0, 3, 7).toISOString(), sys: 140, dia: 90, puls: 70 });
   await render(<App />);
   expect(screen.getByLabelText('Zeitleiste')).toBeOnTheScreen();
   await fireEvent.press(screen.getByText('Januar 2026'));
+  await fireEvent.press(screen.getByText('Bestimmten Tag wählen'));
   const open = DateTimePickerAndroid.open as jest.Mock;
-  expect(open).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
   await act(() => open.mock.calls[0][0].onChange({ type: 'set' }, new Date(2026, 0, 2, 12)));
   expect(screen.getByText('Keine Messung am 02.01.2026, nächste davor: Do 01.01.2026')).toBeOnTheScreen();
 });
@@ -717,4 +951,32 @@ test('Export: PDF über den Druckdienst in den Ordner', async () => {
   expect((printToFileAsync as jest.Mock).mock.calls[0][0].html).toContain('128/85');
   expect(createFile).toHaveBeenLastCalledWith(expect.stringMatching(/\.pdf$/), 'application/pdf');
   expect(write).toHaveBeenLastCalledWith(new Uint8Array([37]));
+});
+
+test('Fotos zum Nachlernen: korrigiertes mit bestätigten Werten, unlesbares verworfenes ohne, sicher gelesenes nicht', async () => {
+  const galerie = [7, 12, 19].map((hour) => ({ ...FOTO, uri: `file:///cache/${hour}.jpg`, zeit: new Date(Date.UTC(2026, 0, 1, hour)), temporaer: false }));
+  const gelesen: Record<string, Reading> = {
+    [galerie[0].uri]: { values: [128, 85, 64], uncertain: [false, false, false] },
+    [galerie[1].uri]: { values: [128, 85, 64], uncertain: [false, false, false] },
+    [galerie[2].uri]: { values: [null, null, null], uncertain: [false, false, false] },
+  };
+  foto.importPhotos.mockResolvedValue(galerie);
+  foto.recognize.mockImplementation(async (galeriefoto) => gelesen[galeriefoto.uri]);
+  await render(<App />);
+  await fireEvent.press(screen.getByLabelText('Fotos importieren'));
+  await screen.findByText('Foto 1 von 3');
+  await fireEvent.press(screen.getByLabelText('Speichern'));
+  await screen.findByText('Foto 2 von 3');
+  await fireEvent.changeText(screen.getByLabelText('SYS'), '138');
+  await fireEvent.press(screen.getByLabelText('Speichern'));
+  await screen.findByText('Foto 3 von 3');
+  await fireEvent.press(screen.getByLabelText('Verwerfen'));
+  await waitFor(() => expect(aufgehoben()).toEqual([
+    { zeit: galerie[1].zeit.toISOString(), sys: 138, dia: 85, puls: 64 },
+    { zeit: galerie[2].zeit.toISOString(), sys: null, dia: null, puls: null },
+  ]));
+  expect(foto.jpeg.mock.calls.map(([galeriefoto]) => galeriefoto.uri)).toEqual([galerie[1].uri, galerie[2].uri]);
+  await waitFor(() => expect(foto.discard).toHaveBeenCalledTimes(3));
+  await fireEvent.press(screen.getByLabelText('Menü'));
+  expect(screen.getByLabelText('2 Fotos zum Nachlernen')).toBeOnTheScreen();
 });

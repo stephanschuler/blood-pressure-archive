@@ -18,8 +18,11 @@ Fotos und Tabelle sind Gesundheitsdaten des Nutzers; [[persoenliche-daten]] gilt
 
 ## Erkennung
 
-- **Keine selbst trainierte KI** ohne ausdrücklichen Wunsch: Der Nutzer lehnt sie ab. Die App
-  liest klassisch über Segmente.
+- **Netze trainiert nur der Mac** (Wunsch des Nutzers seit 3.12.2026): im Lern-Modus Chrome mit
+  Fotos vom eigenen Handy, für Messungen am Archiv Node im Container. Die App liest mit dem
+  übernommenen Netz in TypeScript, ohne Netz klassisch über Segmente. Kein Training auf dem Handy.
+- **Das klassische Lesen bleibt Rückfall und Maßstab:** `make test-archiv` misst nur den
+  klassischen Weg.
 - **Kein Online-Dienst** für die Erkennung.
 - **Fertig erst nach `make test` und `make test-archiv`.** Der Archivtest hat eine Beschleunigung
   abgefangen, die 3 Prozentpunkte Lesequote kostete.

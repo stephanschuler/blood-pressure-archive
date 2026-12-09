@@ -21,6 +21,14 @@ services:
       - .:/work
       - npm-arm:/root/.npm
 
+  # Kotlin des Lern-Modus ohne Android testen (app/modules/lernmodus/tests-jvm): natives arm64.
+  kotlin:
+    image: gradle:8.14.3-jdk17
+    working_dir: /work/app/modules/lernmodus/tests-jvm
+    volumes:
+      - .:/work
+      - gradle-jvm:/home/gradle/.gradle
+
   # Erkennung unter derselben Hermes-VM wie in der App messen: natives arm64.
   hermes:
     build: { context: buildenv, dockerfile: hermes.Dockerfile }
@@ -50,6 +58,7 @@ services:
 volumes:
   android-sdk: { name: blutdruck-android-sdk }
   gradle: { name: blutdruck-gradle }
+  gradle-jvm: { name: blutdruck-gradle-jvm }
   npm: { name: blutdruck-npm }
   build: { name: blutdruck-build }
   npm-arm: { name: blutdruck-npm-arm }

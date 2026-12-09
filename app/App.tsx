@@ -1,25 +1,32 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import { useEvent } from 'expo';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, Animated, Appearance, BackHandler, Easing, Image, Keyboard, Pressable, ScrollView, Text, TextInput, View, useColorScheme } from 'react-native';
+import { Alert, Animated, Appearance, BackHandler, Easing, Image, Keyboard, Modal, Pressable, ScrollView, Text, TextInput, View, useColorScheme } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import Lernmodus from './modules/lernmodus';
+
 import { parseAuswahl, type Auswahl } from './src/auswertung';
-import { deleteMesspunkt, einspielen, getSetting, insertMesspunkt, listMessungen, migrate, setSetting, sichern, updateMesspunkt, zaehlen, type Messung } from './src/db';
+import { deleteMesspunkt, einspielen, getSetting, insertMesspunkt, listMessungen, migrate, setSetting, sichern, updateMesspunkt, useFotosUndNetze, zaehlen, zaehlenFotos, zaehlenNeueFotos, type Messung } from './src/db';
 import { bericht } from './src/bericht';
 import { dateiOeffnen, dateiname, inOrdnerSpeichern, pdf, teilen } from './src/datensicherung';
 import type { Values } from './src/erkennung/segments';
 import { exportiert as exportWert, parseFormat, parseZiel, type Format, type Ziel } from './src/export';
 import { importPhotos, pendingPhotos, takePhoto } from './src/foto';
+import { archivstandAusblenden, useArchivstand, verbinden } from './src/lernmodus';
+import { regelVerletzt, zaehlungText } from './src/netze';
+import { uebernehmen, useNetze, useVorschlag, vorschlagen } from './src/netzwahl';
 import { parseRaster, type Raster } from './src/raster';
 import type { Messpunkt } from './src/messung';
-import { erkennungsfehler, useQueue, type Bilanz, type Offen } from './src/queue';
-import { Seitenleiste, type Eintrag } from './src/seitenleiste';
+import { erkennungsfehler, useQueue, type Bilanz, type Meldung, type Offen } from './src/queue';
+import { Abzeichen, Seitenleiste, type Eintrag } from './src/seitenleiste';
 import { Kopf, Startseite } from './src/startseite';
 import { csv, xlsx } from './src/tabelle';
 import { AKZENT_FARBEN, COLORS, parseAkzent, parseTheme, type Akzent, type Colors, type Theme } from './src/theme';
 
 migrate();
+verbinden();
 
 Appearance.setColorScheme(parseTheme(getSetting('theme')));
 
@@ -29,6 +36,10 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <Main />
+      {/* neben Main: Ein Wechsel zwischen dessen Ansichten verlöre sonst den Code */}
+      <Kopplung />
+      <Netzvorschlag />
+      <Archivfortschritt />
     </SafeAreaProvider>
   );
 }
@@ -36,7 +47,7 @@ export default function App() {
 function Main() {
   const schema = useColorScheme() === 'dark' ? 'dark' : 'light';
   const [akzent, setAkzent] = useState(() => parseAkzent(getSetting('akzent')));
-  const c = useMemo(() => ({ ...COLORS[schema], ...AKZENT_FARBEN[akzent][schema] }), [schema, akzent]);
+  const colors = useMemo(() => ({ ...COLORS[schema], ...AKZENT_FARBEN[akzent][schema] }), [schema, akzent]);
   const insets = useSafeAreaInsets();
   const [messungen, setMessungen] = useState<Messung[]>(listMessungen);
   const [theme, setTheme] = useState<Theme>(() => parseTheme(getSetting('theme')));
@@ -49,7 +60,8 @@ function Main() {
   const [exportiert, setExportiert] = useState(() => getSetting('exportiert'));
   // 'neu': Eingabe von Hand, ohne Foto
   const [bearbeiten, setBearbeiten] = useState<Messpunkt | 'neu' | null>(null);
-  const { offen, nr, gesamt, bereit, next, enqueue, importBilanz, quittieren } = useQueue(() => setMessungen(listMessungen()));
+  const { offen, nr, gesamt, bereit, next, enqueue, meldung, quittieren } = useQueue(() => setMessungen(listMessungen()));
+  useFotosUndNetze();
 
   useEffect(() => {
     pendingPhotos().then((fotos) => fotos.length && enqueue(fotos));
@@ -148,17 +160,17 @@ function Main() {
     setExportiert(wert);
   });
 
-  const screen = { flex: 1, backgroundColor: c.bg, paddingTop: insets.top + 8, paddingBottom: insets.bottom + 8, paddingHorizontal: 16 };
+  const screen = { flex: 1, backgroundColor: colors.bg, paddingTop: insets.top + 8, paddingBottom: insets.bottom + 8, paddingHorizontal: 16 };
 
   if (offen) {
     return (
       <View style={screen}>
         {offen.reading ? (
-          <Bestaetigung key={offen.foto.uri} offen={offen} nr={nr} gesamt={gesamt} bereit={bereit} onDone={next} c={c} />
+          <Bestaetigung key={offen.foto.uri} offen={offen} nr={nr} gesamt={gesamt} bereit={bereit} onDone={next} colors={colors} />
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
             <Loader />
-            <Text style={{ color: c.sub, marginTop: 12 }}>Erkenne …</Text>
+            <Text style={{ color: colors.sub, marginTop: 12 }}>Erkenne …</Text>
           </View>
         )}
         <StatusBar style="auto" />
@@ -176,39 +188,134 @@ function Main() {
           onSave={(p) => { if (punkt) updateMesspunkt(punkt.id, p); else insertMesspunkt(p); setBearbeiten(null); setMessungen(listMessungen()); }}
           onCancel={() => setBearbeiten(null)}
           onDelete={punkt && (() => askDelete(punkt))}
-          c={c}
+          colors={colors}
         />
         <StatusBar style="auto" />
       </View>
     );
   }
 
+  const neu = zaehlenNeueFotos();
   return (
     <View style={screen}>
       <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-        <Pressable onPress={() => setMenue(true)} accessibilityRole="button" accessibilityLabel="Menü" style={{ padding: 10, marginLeft: -10 }}>
-          <Image source={require('./assets/menu.png')} style={{ width: 24, height: 24, tintColor: c.text }} />
+        <Pressable onPress={() => setMenue(true)} accessibilityRole="button" accessibilityLabel="Menü" accessibilityHint={neu ? `${neu} neue Fotos zum Lernen` : undefined} style={{ width: 44, height: 44, marginLeft: -10, alignItems: 'center', justifyContent: 'center' }}>
+          <Image source={require('./assets/menu.png')} style={{ width: 24, height: 24, tintColor: colors.text }} />
+          <Abzeichen zahl={neu} colors={colors} lage={{ top: 4, right: 4 }} />
         </Pressable>
-        <Text style={{ fontSize: 24, fontWeight: '600', color: c.text }}>Blutdruck</Text>
-        <Kopf messungen={messungen} auswahl={auswahl} onAuswahl={waehleAuswahl} c={c} />
+        <Kopf messungen={messungen} auswahl={auswahl} onAuswahl={waehleAuswahl} colors={colors} />
       </View>
       {sicherungFaellig && (
-        <Pressable onPress={sicherungSpeichern} accessibilityRole="button" style={{ backgroundColor: c.uncertain, borderRadius: 8, paddingVertical: 6, paddingHorizontal: 10, marginBottom: 6 }}>
-          <Text style={{ fontSize: 13, color: c.text }}>
+        <Pressable onPress={sicherungSpeichern} accessibilityRole="button" style={{ backgroundColor: colors.uncertain, borderRadius: 8, paddingVertical: 6, paddingHorizontal: 10, marginBottom: 6 }}>
+          <Text style={{ fontSize: 13, color: colors.text }}>
             {gesichertAm ? `Letzte Datensicherung am ${gesichertAm}` : 'Noch keine Datensicherung'} · <Text style={{ fontWeight: '700' }}>Jetzt sichern</Text>
           </Text>
         </Pressable>
       )}
-      <Startseite messungen={messungen} auswahl={auswahl} raster={raster} c={c} onEdit={setBearbeiten} onDelete={askDelete} />
+      <Startseite messungen={messungen} auswahl={auswahl} raster={raster} colors={colors} onEdit={setBearbeiten} onDelete={askDelete} />
       <View style={{ flexDirection: 'row', gap: 8, paddingTop: 8 }}>
         {/* Aufnehmen rechts: häufiger gebraucht, für den rechten Daumen */}
         <IconButton label="Von Hand eintragen" icon={require('./assets/edit.png')} onPress={() => setBearbeiten('neu')} />
         <IconButton label="Fotos importieren" icon={require('./assets/add-photo-alternate.png')} onPress={async () => enqueue(await importPhotos())} />
         <IconButton label="Foto aufnehmen" icon={require('./assets/add-a-photo.png')} onPress={async () => enqueue(await takePhoto())} />
       </View>
-      {importBilanz && <Importmeldung bilanz={importBilanz} onClose={quittieren} unten={insets.bottom + 84} c={c} />}
-      <Seitenleiste offen={menue} onClose={() => setMenue(false)} theme={theme} onTheme={waehleTheme} raster={raster} onRaster={waehleRaster} akzent={akzent} onAkzent={waehleAkzent} sicherung={sicherung} format={format} onFormat={waehleFormat} ziel={ziel} onZiel={waehleZiel} onExport={exportieren} exportiert={exportiert} fehler={erkennungsfehler()} c={c} />
+      {meldung && <Importmeldung meldung={meldung} onClose={quittieren} unten={insets.bottom + 84} colors={colors} />}
+      <Seitenleiste offen={menue} onClose={() => setMenue(false)} theme={theme} onTheme={waehleTheme} raster={raster} onRaster={waehleRaster} akzent={akzent} onAkzent={waehleAkzent} sicherung={sicherung} format={format} onFormat={waehleFormat} ziel={ziel} onZiel={waehleZiel} onExport={exportieren} exportiert={exportiert} fotos={menue ? zaehlenFotos() : 0} neu={neu} fehler={erkennungsfehler()} colors={colors} />
       <StatusBar style="auto" />
+    </View>
+  );
+}
+
+/** Der Chrome am Mac zeigt denselben Code; Kotlin schließt mit `code: null`, auch nach 60 s. */
+function Kopplung() {
+  const colors = COLORS[useColorScheme() === 'dark' ? 'dark' : 'light'];
+  const { code } = useEvent(Lernmodus, 'onKopplung', { code: null });
+  if (!code) return null;
+  const knopf = (label: string, bestaetigt: boolean) => (
+    <Pressable onPress={() => Lernmodus.koppeln(code, bestaetigt)} accessibilityRole="button" style={{ paddingVertical: 10, paddingHorizontal: 16 }}>
+      <Text style={{ fontSize: 14, fontWeight: '600', color: colors.focus }}>{label}</Text>
+    </Pressable>
+  );
+  return (
+    <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => Lernmodus.koppeln(code, false)}>
+      <View style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 24 }}>
+        <View style={{ backgroundColor: colors.bg, borderRadius: 28, padding: 24, gap: 16, elevation: 6 }}>
+          <Text style={{ fontSize: 24, color: colors.text }}>Bist das du?</Text>
+          <Text style={{ fontSize: 14, color: colors.sub }}>Ein Browser will sich mit dem Lern-Modus verbinden. Ja nur, wenn der Chrome am Mac diesen Code zeigt:</Text>
+          <Text style={{ fontSize: 36, fontFamily: 'monospace', letterSpacing: 4, textAlign: 'center', color: colors.text }}>{code}</Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+            {knopf('Nein', false)}
+            {knopf('Ja', true)}
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/** Die Trainingsseite misst, das Handy prüft nur die Regel; übernommen wird erst auf Tipp. */
+function Netzvorschlag() {
+  const colors = COLORS[useColorScheme() === 'dark' ? 'dark' : 'light'];
+  const vorschlag = useVorschlag();
+  const netze = useNetze('leser');
+  if (!vorschlag) return null;
+  const { fotos, klassisch, aktiv, neu, test } = vorschlag.kennzahlen;
+  // Gegen das jetzt aktive: Es kann sich seit dem Senden auf der Seite „Lernen“ geändert haben.
+  const grund = regelVerletzt(vorschlag.kennzahlen, netze.find((netz) => netz.aktiv)?.id ?? null);
+  const zeile = (label: string, zaehlung: typeof neu) => (
+    <View key={label}>
+      <Text style={{ fontSize: 14, fontWeight: '600', color: colors.text }}>{label}</Text>
+      <Text style={{ fontSize: 14, color: colors.sub }}>{zaehlungText(zaehlung, fotos)}</Text>
+    </View>
+  );
+  const knopf = (label: string, onPress: () => void) => (
+    <Pressable onPress={onPress} accessibilityRole="button" style={{ paddingVertical: 10, paddingHorizontal: 16 }}>
+      <Text style={{ fontSize: 14, fontWeight: '600', color: colors.focus }}>{label}</Text>
+    </Pressable>
+  );
+  return (
+    <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => vorschlagen(null)}>
+      <View style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 24 }}>
+        <View style={{ backgroundColor: colors.bg, borderRadius: 28, padding: 24, gap: 12, elevation: 6 }}>
+          <Text style={{ fontSize: 24, color: colors.text }}>Netz empfangen</Text>
+          <Text style={{ fontSize: 14, color: colors.sub }}>
+            {`Trainiert am ${zeitpunkt(new Date(vorschlag.zeit))}, geprüft an ${fotos} zurückgehaltenen Fotos.${test ? ' Testnetz: Kennzahlen erfunden.' : ''}`}
+          </Text>
+          {zeile('Klassisch', klassisch)}
+          {aktiv && zeile('Bisher aktives Netz', aktiv)}
+          {zeile('Neues Netz', neu)}
+          {grund && <Text style={{ fontSize: 14, fontWeight: '600', color: colors.up }}>{`Schlechter als bisher: ${grund}`}</Text>}
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+            {knopf('Verwerfen', () => vorschlagen(null))}
+            {knopf('Übernehmen', () => uebernehmen(vorschlag))}
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+// Kein Modal: Der Upload läuft Minuten, die App bleibt währenddessen bedienbar.
+function Archivfortschritt() {
+  const colors = COLORS[useColorScheme() === 'dark' ? 'dark' : 'light'];
+  const insets = useSafeAreaInsets();
+  const stand = useArchivstand();
+  if (!stand) return null;
+  const fertig = stand.nr === stand.gesamt;
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={{
+        position: 'absolute', left: 12, right: 12, top: insets.top + 60, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10,
+        paddingVertical: 6, paddingLeft: 16, paddingRight: 8, borderRadius: 4, backgroundColor: colors.tooltip, elevation: 6,
+      }}
+    >
+      <Text style={{ flex: 1, color: colors.tooltipText, fontSize: 14 }}>
+        {`${fertig ? 'Archivfotos übernommen' : 'Archivfotos kommen an'}: ${stand.nr} von ${stand.gesamt}`}
+      </Text>
+      <Pressable onPress={archivstandAusblenden} accessibilityRole="button" style={{ padding: 8 }}>
+        <Text style={{ color: colors.tooltipAction, fontSize: 14, fontWeight: '600' }}>{fertig ? 'OK' : 'Ausblenden'}</Text>
+      </Pressable>
     </View>
   );
 }
@@ -232,16 +339,16 @@ function zeitWaehlen(d: Date, onWahl: (d: Date) => void) {
   });
 }
 
-function Zeit({ zeit, onChange, c }: { zeit: Date; onChange: (d: Date) => void; c: Colors }) {
+function Zeit({ zeit, onChange, colors }: { zeit: Date; onChange: (d: Date) => void; colors: Colors }) {
   return (
     <Pressable onPress={() => zeitWaehlen(zeit, onChange)} accessibilityRole="button" accessibilityHint="Zeit ändern">
-      <Text style={{ color: c.focus, textDecorationLine: 'underline' }}>{zeitpunkt(zeit)}</Text>
+      <Text style={{ color: colors.focus, textDecorationLine: 'underline' }}>{zeitpunkt(zeit)}</Text>
     </Pressable>
   );
 }
 
-function Bestaetigung({ offen, nr, gesamt, bereit, onDone, c }: {
-  offen: Offen; nr: number; gesamt: number; bereit: number; onDone: (ausgang: 'uebernommen' | 'verworfen') => void; c: Colors;
+function Bestaetigung({ offen, nr, gesamt, bereit, onDone, colors }: {
+  offen: Offen; nr: number; gesamt: number; bereit: number; onDone: (ausgang: 'uebernommen' | 'verworfen', punkt?: Omit<Messpunkt, 'id'>) => void; colors: Colors;
 }) {
   const { foto, reading } = offen;
   const [zeit, setZeit] = useState(foto.zeit);
@@ -251,20 +358,24 @@ function Bestaetigung({ offen, nr, gesamt, bereit, onDone, c }: {
       unsicher={reading!.uncertain}
       bild={foto.uri}
       links={[{ label: 'Verwerfen', icon: require('./assets/delete.png'), onPress: () => onDone('verworfen') }]}
-      onSave={(w) => { insertMesspunkt({ zeit: zeit.toISOString(), ...w }); onDone('uebernommen'); }}
-      c={c}
+      onSave={(werte) => {
+        const punkt = { zeit: zeit.toISOString(), ...werte };
+        insertMesspunkt(punkt);
+        onDone('uebernommen', punkt);
+      }}
+      colors={colors}
     >
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <Text style={{ color: c.text, fontSize: 16, fontWeight: '700' }}>Foto {nr} von {gesamt}</Text>
-        <Zeit zeit={zeit} onChange={setZeit} c={c} />
+        <Text style={{ color: colors.text, fontSize: 16, fontWeight: '700' }}>Foto {nr} von {gesamt}</Text>
+        <Zeit zeit={zeit} onChange={setZeit} colors={colors} />
       </View>
       {foto.zeitAngenommen && zeit === foto.zeit && (
-        <Text style={{ color: c.text, backgroundColor: c.uncertain, fontSize: 13, paddingHorizontal: 6, paddingVertical: 2, marginTop: 4 }}>
+        <Text style={{ color: colors.text, backgroundColor: colors.uncertain, fontSize: 13, paddingHorizontal: 6, paddingVertical: 2, marginTop: 4 }}>
           Zeitpunkt nicht im Foto, jetzt angenommen; antippen zum Ändern
         </Text>
       )}
-      <View style={{ height: 4, borderRadius: 2, backgroundColor: c.photo, marginVertical: 8 }}>
-        <View testID="erkannt" style={{ position: 'absolute', width: `${(100 * (nr - 1 + bereit)) / gesamt}%`, height: 4, borderRadius: 2, backgroundColor: c.erkannt }} />
+      <View style={{ height: 4, borderRadius: 2, backgroundColor: colors.photo, marginVertical: 8 }}>
+        <View testID="erkannt" style={{ position: 'absolute', width: `${(100 * (nr - 1 + bereit)) / gesamt}%`, height: 4, borderRadius: 2, backgroundColor: colors.erkannt }} />
         <View testID="bestaetigt" style={{ position: 'absolute', width: `${(100 * (nr - 1)) / gesamt}%`, height: 4, borderRadius: 2, backgroundColor: '#E53946' }} />
       </View>
     </Werteingabe>
@@ -272,8 +383,8 @@ function Bestaetigung({ offen, nr, gesamt, bereit, onDone, c }: {
 }
 
 /** Ohne punkt: neuer Messpunkt von Hand, Zeit „jetzt" auf die volle Minute. */
-function Bearbeiten({ punkt, onSave, onCancel, onDelete, c }: {
-  punkt?: Messpunkt; onSave: (p: Omit<Messpunkt, 'id'>) => void; onCancel: () => void; onDelete?: () => void; c: Colors;
+function Bearbeiten({ punkt, onSave, onCancel, onDelete, colors }: {
+  punkt?: Messpunkt; onSave: (p: Omit<Messpunkt, 'id'>) => void; onCancel: () => void; onDelete?: () => void; colors: Colors;
 }) {
   const [zeit, setZeit] = useState(() => (punkt ? new Date(punkt.zeit) : new Date(new Date().setSeconds(0, 0))));
   const abbrechen: Knopf = { label: 'Abbrechen', icon: require('./assets/close.png'), onPress: onCancel };
@@ -283,11 +394,11 @@ function Bearbeiten({ punkt, onSave, onCancel, onDelete, c }: {
       unsicher={[false, false, false]}
       links={onDelete ? [{ label: 'Löschen', icon: require('./assets/delete.png'), onPress: onDelete }, abbrechen] : [abbrechen]}
       onSave={(w) => onSave({ zeit: zeit.toISOString(), ...w })}
-      c={c}
+      colors={colors}
     >
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <Text style={{ color: c.text, fontSize: 16, fontWeight: '700' }}>{punkt ? 'Messpunkt bearbeiten' : 'Messpunkt eintragen'}</Text>
-        <Zeit zeit={zeit} onChange={setZeit} c={c} />
+        <Text style={{ color: colors.text, fontSize: 16, fontWeight: '700' }}>{punkt ? 'Messpunkt bearbeiten' : 'Messpunkt eintragen'}</Text>
+        <Zeit zeit={zeit} onChange={setZeit} colors={colors} />
       </View>
     </Werteingabe>
   );
@@ -295,8 +406,8 @@ function Bearbeiten({ punkt, onSave, onCancel, onDelete, c }: {
 
 type Knopf = { label: string; icon: number; onPress: () => void };
 
-function Werteingabe({ werte: anfang, unsicher, bild, links, onSave, c, children }: {
-  werte: Values; unsicher: boolean[]; bild?: string; links: Knopf[]; onSave: (w: Werte) => void; c: Colors; children: ReactNode;
+function Werteingabe({ werte: anfang, unsicher, bild, links, onSave, colors, children }: {
+  werte: Values; unsicher: boolean[]; bild?: string; links: Knopf[]; onSave: (w: Werte) => void; colors: Colors; children: ReactNode;
 }) {
   const [werte, setWerte] = useState(anfang.map((v) => (v === null ? '' : String(v))));
   const [fokus, setFokus] = useState<number | null>(null);
@@ -352,11 +463,11 @@ function Werteingabe({ werte: anfang, unsicher, bild, links, onSave, c, children
     >
       <View ref={inhalt} style={{ height: hoehe }}>
         {children}
-        {bild ? <Image source={{ uri: bild }} style={{ width: '100%', flex: 1, backgroundColor: c.photo }} resizeMode="contain" /> : <View style={{ flex: 1 }} />}
-        <View style={{ borderWidth: 2, borderColor: c.text, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 4, marginTop: 12 }}>
+        {bild ? <Image source={{ uri: bild }} style={{ width: '100%', flex: 1, backgroundColor: colors.photo }} resizeMode="contain" /> : <View style={{ flex: 1 }} />}
+        <View style={{ borderWidth: 2, borderColor: colors.text, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 4, marginTop: 12 }}>
           {['SYS', 'DIA', 'PUL'].map((label, i) => (
-            <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6, borderTopWidth: i ? 1 : 0, borderColor: c.line }}>
-              <Text style={{ width: 40, color: c.sub }}>{label}</Text>
+            <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6, borderTopWidth: i ? 1 : 0, borderColor: colors.line }}>
+              <Text style={{ width: 40, color: colors.sub }}>{label}</Text>
               <TextInput
                 ref={(r) => { felder.current[i] = r; }}
                 accessibilityLabel={label}
@@ -372,9 +483,9 @@ function Werteingabe({ werte: anfang, unsicher, bild, links, onSave, c, children
                 onBlur={() => setFokus(null)}
                 style={{
                   flex: 1, fontSize: i < 2 ? 44 : 32, textAlign: 'right', paddingVertical: 2, paddingHorizontal: 8,
-                  borderWidth: 2, borderRadius: 8, color: c.text,
-                  backgroundColor: markiert[i] ? c.uncertain : 'transparent',
-                  borderColor: fokus === i ? c.focus : 'transparent',
+                  borderWidth: 2, borderRadius: 8, color: colors.text,
+                  backgroundColor: markiert[i] ? colors.uncertain : 'transparent',
+                  borderColor: fokus === i ? colors.focus : 'transparent',
                 }}
               />
             </View>
@@ -402,8 +513,8 @@ function IconButton({ label, icon, onPress, disabled }: { label: string; icon: n
 
 const BILANZ: [keyof Bilanz, string][] = [['uebernommen', 'übernommen'], ['schonDa', 'schon da'], ['verworfen', 'verworfen']];
 
-/** Snackbar nach einem Import; Zähler ohne Treffer entfallen. */
-function Importmeldung({ bilanz, onClose, unten, c }: { bilanz: Bilanz; onClose: () => void; unten: number; c: Colors }) {
+/** Snackbar nach Import oder Aufnahme; Zähler ohne Treffer entfallen. */
+function Importmeldung({ meldung: { titel, bilanz }, onClose, unten, colors }: { meldung: Meldung; onClose: () => void; unten: number; colors: Colors }) {
   const t = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(t, { toValue: 1, duration: 250, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
@@ -415,22 +526,22 @@ function Importmeldung({ bilanz, onClose, unten, c }: { bilanz: Bilanz; onClose:
       accessibilityLiveRegion="polite"
       style={{
         position: 'absolute', left: 12, right: 12, bottom: unten, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10,
-        paddingVertical: 6, paddingLeft: 16, paddingRight: 8, borderRadius: 4, backgroundColor: c.tooltip, elevation: 6,
+        paddingVertical: 6, paddingLeft: 16, paddingRight: 8, borderRadius: 4, backgroundColor: colors.tooltip, elevation: 6,
         opacity: t, transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }],
       }}
     >
       <View style={{ flex: 1 }}>
-        <Text style={{ color: c.tooltipText, fontSize: 14 }}>Import fertig</Text>
+        <Text style={{ color: colors.tooltipText, fontSize: 14 }}>{titel}</Text>
         <View style={{ flexDirection: 'row', gap: 4, marginTop: 2 }}>
           {BILANZ.filter(([k]) => bilanz[k]).map(([k, label]) => (
-            <View key={k} style={{ borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1, backgroundColor: `${c.tooltipText}24` }}>
-              <Text style={{ color: c.tooltipText, fontSize: 11, lineHeight: 16 }}>{bilanz[k]} {label}</Text>
+            <View key={k} style={{ borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1, backgroundColor: `${colors.tooltipText}24` }}>
+              <Text style={{ color: colors.tooltipText, fontSize: 11, lineHeight: 16 }}>{bilanz[k]} {label}</Text>
             </View>
           ))}
         </View>
       </View>
       <Pressable onPress={onClose} accessibilityRole="button" style={{ padding: 8 }}>
-        <Text style={{ color: c.tooltipAction, fontSize: 14, fontWeight: '600' }}>OK</Text>
+        <Text style={{ color: colors.tooltipAction, fontSize: 14, fontWeight: '600' }}>OK</Text>
       </Pressable>
     </Animated.View>
   );

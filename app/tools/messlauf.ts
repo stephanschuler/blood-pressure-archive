@@ -8,10 +8,10 @@ import { readValues } from '../src/erkennung/messwerte';
 const [dir, part, parts, out] = process.argv.slice(2);
 const names = readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.jpg')).sort()
   .filter((_, i) => i % Number(parts) === Number(part));
-const lines = ['datei,sys,dia,puls,unsicher_sys,unsicher_dia,unsicher_puls,ms'];
+const lines = ['datei,sys,dia,puls,unsicher_sys,unsicher_dia,unsicher_puls,weg_taste,weg_raender,ms'];
 for (const n of names) {
   const t = Date.now();
-  const { values, uncertain } = readValues(decodeJpeg(readFileSync(`${dir}/${n}`)));
-  lines.push([n, ...values.map((v) => v ?? ''), ...uncertain, Date.now() - t].join(','));
+  const { values, uncertain, paths } = readValues(decodeJpeg(readFileSync(`${dir}/${n}`)));
+  lines.push([n, ...values.map((value) => value ?? ''), ...uncertain, ...paths, Date.now() - t].join(','));
 }
 writeFileSync(out, lines.join('\n') + '\n');

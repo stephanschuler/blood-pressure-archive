@@ -1,6 +1,6 @@
 # Blutdruck-App – Technologie
 
-Stand: Oktober 2026. Anforderungen: [ANFORDERUNGEN.md](ANFORDERUNGEN.md).
+Stand: Dezember 2026. Anforderungen: [ANFORDERUNGEN.md](ANFORDERUNGEN.md).
 
 ## Entscheidungen
 
@@ -14,7 +14,8 @@ Stand: Oktober 2026. Anforderungen: [ANFORDERUNGEN.md](ANFORDERUNGEN.md).
 | Datenbank          | `expo-sqlite`, synchron; Migrationen als SQL-Liste, Stand in `user_version` |
 | Export             | CSV und XLSX von Hand (`fflate` zippt), PDF per `expo-print`, SQLite per `serializeSync()` |
 | Teilen / Drive     | System-Share-Sheet (`expo-sharing`); direkte Drive-API erst bei Bedarf |
-| Texterkennung      | on-device, eigene Segment-Erkennung, ohne trainiertes Modell; **kein** Online-Dienst, **keine** generische OCR |
+| Texterkennung      | on-device, eigene Segment-Erkennung; mit übernommenem Netz eigener Ziffernleser in TypeScript; **kein** Online-Dienst, **keine** generische OCR |
+| Lern-Modus         | HTTPS-Server im eigenen Kotlin-Modul (NanoHTTPD, tauschbar), Training in Chrome am Mac auf WebGPU, sonst mit Workern |
 
 ## Framework
 
@@ -79,6 +80,7 @@ sprechen die Entwicklungsschleife ohne adb (s. u.), `react-native-fast-tflite` u
 ### Entwicklungsschleife
 
 - **Expo Go** (Play Store): für alles ohne eigene native Module — Kamera, Datenbank, EXIF. Kein Build.
+  Die App trägt seit dem Lern-Modus eines (`app/modules/lernmodus/`) und läuft darin nicht mehr.
 - **Dev Client:** nicht eingerichtet; jede Änderung geht über die Release-APK (`make apk`,
   `make serve-apk`).
 
@@ -126,9 +128,10 @@ Entstehung und heutige Funktionsweise im Zusammenhang: [ERKENNUNG.md](ERKENNUNG.
   Schwellwert relativ zum Bild (aktiv vs. Geistersegment) → Nachschlagetabelle. Kein Training nötig.
   In der App: reines TypeScript (`app/src/erkennung/`); `react-native-fast-opencv` geprüft und
   verworfen.
-- **Eigenes kleines Modell** je Ziffernzelle (TFLite), trainiert auf den Zellen, die die
-  Segment-Abtastung ausschneidet: geprüft, nur Vergleichswert (s. Ziffernleser). Spezialisierte
-  Modelle erreichen in Studien an Blutdruckmessgeräten 98–99 %.
+- **Eigenes kleines Modell** je Ziffernzelle, trainiert auf den Zellen, die die
+  Segment-Abtastung ausschneidet: erst nur Vergleichswert, seit Dezember 2026 in der App (s.
+  Ziffernleser, Lern-Modus). Spezialisierte Modelle erreichen in Studien an Blutdruckmessgeräten
+  98–99 %.
 
 ### Messlauf
 
@@ -194,7 +197,8 @@ Zweistufig: Lage und Ziffernpositionen je Gerät wie bisher, je Ziffernfeld ents
 CNN (3 Faltungsschichten, PyTorch) zwischen 0–9 und „leer". Training mit künstlichen Schatten,
 Kabeln, Lage- und Kontrastschwankungen.
 
-Nicht in der App: Sie kommt ohne selbst trainierte KI aus, das Modell bleibt Messlatte.
+Zunächst nur Messlatte; die Zahlen dieses Abschnitts stammen aus dem PyTorch-Prototyp. Seit
+Dezember 2026 liest die App mit demselben Netz in TypeScript (s. u.).
 
 - **Trainingsdaten:** 914 Fotos bis 31.1.2026, davon 235 von Hand erfasst, der Rest in beiden
   Messläufen gleich gelesen.
@@ -217,6 +221,96 @@ um 1–2 falsche Werte; der schwere Testsatz ist mit 78 Fotos klein.
   weist es ab. Das zeigt Übereinstimmung, nicht Richtigkeit: Diese Werte stammen selbst vom
   Segmentverfahren.
 - Kombination beider Verfahren brachte nichts.
+
+### Ziffernleser in TypeScript
+
+Aufbau wie der Prototyp: drei Blöcke Faltung 3×3 + BatchNorm + ReLU + MaxPool (1→16→32→64), zwei
+lineare Schichten, 11 Klassen (0–9, „leer“), 122.603 Parameter. Eingabe je Ziffernfeld ein
+Graustufenausschnitt aus dem Raster von Stufe 1.
+
+- **Eigenes TypeScript ohne Abhängigkeit,** kein TensorFlow.js: App und Trainingsseite rechnen mit
+  derselben Datei (`app/src/erkennung/ziffernleser.ts`), die Gewichte gehen ohne Umrechnung ans
+  Handy. Format 1: Float32, BatchNorm in die Faltung gefaltet, 489.520 Byte. Der Trainingskern
+  liegt in `app/training/`; die App trainiert nie.
+- **In der App ersetzt das Netz das Segmentlesen je Weg** (`messwerte.ts`); Displaysuche,
+  Plausibilität und Kombination der Wege bleiben. Ein Feld ist unsicher, wenn kein Weg es mit
+  einer geringsten Ziffernwahrscheinlichkeit ≥ 0,8 liefert. Ohne Netz liest die App klassisch;
+  `make test-archiv` misst nur diesen Weg.
+- **Training in TypeScript gegen den Prototyp** (Testsatz ab 1.2.2026, 500 Fotos, Schwelle 0,8):
+
+| Verfahren                           | gelesen | schwer (78): richtig / falsch / abgewiesen |
+|-------------------------------------|---------|--------------------------------------------|
+| PyTorch-Prototyp                    | 92,2 %  | 49 / 0 / 29                                |
+| TypeScript, Seed 0 / 1              | 93,4 % / 95,2 % | 62 / 1 / 15 · 63 / 2 / 13          |
+| TypeScript, 8 Worker, Seed 0 / 1    | 93,0 % / 94,6 % | 62 / 1 / 15 · 59 / 0 / 19          |
+| heutiges Segmentlesen               | 94,0 %  | –                                          |
+
+  Von den 25 schweren, die das heutige Segmentlesen abweist, liest das Netz 19 richtig und 1–2
+  falsch.
+- **Training auf mehrere Worker geteilt:** Jeder Stapel (128) geht in Teilen an die Worker, der
+  Hauptlauf mittelt die Gradienten. BatchNorm rechnet je Worker mit eigener Statistik, ohne
+  Abgleich; das bleibt in der Seed-Streuung (Tabelle). Node: ein Thread 57,5 min für 40 Epochen,
+  8 Worker 9–10 min. Chrome am Mac, echter Bestand (1.218 Lernfotos, 19.432 Ziffernfelder), Tab
+  vorn: Training 21,3 min (210 ms je Schritt × 6.080 Schritte), samt Vorbereiten und Messen
+  23,2 min. Bleibt Rückfall ohne WebGPU; `make training` in Node rechnet nur so.
+- **Training auf der GPU:** Bietet Chrome WebGPU, rechnet die Trainingsseite den ganzen Schritt
+  mit eigenen WGSL-Kerneln (`app/trainingsseite/gpu.ts` und `*.wgsl` daneben): Faltungen,
+  BatchNorm, ReLU+MaxPool, Dropout, fc, Softmax-Kreuzentropie, Adam — 32 Dispatches je Schritt,
+  ohne Abhängigkeit. Umschalter „Rechnen auf: GPU / CPU“, GPU vorgewählt, sobald ein Adapter da
+  ist. Fällt die GPU aus, endet das Training mit Fehlerzeile; kein stiller Rückfall auf die CPU.
+  - **Lernrechnung wie der CPU-Weg:** BatchNorm je Gruppe wie je Worker (8 Gruppen zu 16 Feldern),
+    Zufall (Verzerrung, Dropout-Maske) auf der CPU aus denselben Seeds (`stapel.ts`), Layout und
+    Gewichte wie `createModel()`; `toNetz()` und `ziffernleser.ts` bleiben. Nicht bitgleich: ein
+    Schritt weicht vom CPU-Weg in Float64 um höchstens 2,1·10⁻⁶ ab (relativ), so viel wie dessen
+    eigene Float32-Rundung. `make gpu-abgleich` wiederholt den Abgleich in Chrome.
+  - **Zeit:** 9,2 ms je Schritt (synthetische Felder in Bestandsgröße, Chrome, Apple M2 Pro),
+    0,9 min für 40 Epochen statt 21,3 — Faktor ~23. Die Faltungen sind 83 % davon. Verzerrung und
+    Dropout-Maske (~7,5 ms je Stapel, ein Thread) laufen, während die GPU den Vorschritt rechnet;
+    den Verlust liest die Seite einmal je Epoche. Verborgen wird der Schritt nur um ~7 % langsamer.
+    Am echten Bestand zwei Läufe je 2,7–2,8 min gesamt: Vorbereiten 1,0, Training 0,9, Messen 0,8.
+  - **Lerngüte gleich:** Testsatz 292 Fotos, gelesen / still falsch: GPU-Netze 286 / 2 und 283 / 2,
+    CPU-Netze 283–284 / 3.
+- **Verworfen für das Training** (Spike Dezember 2026; Zeiten je Schritt, meist geschätzt, gegen
+  210 ms):
+
+| Weg                                              | ms je Schritt     | Grund                                         |
+|--------------------------------------------------|-------------------|-----------------------------------------------|
+| nur Faltungen auf der GPU, Rest im Seiten-Thread | ~104              | knapp Faktor 2; verborgen ~133 ms             |
+| nur Faltungen auf der GPU, Rest auf 8 Workern    | 35–45             | zerlegt `teilschritt()` in Phasen je Schicht, die der Vollumbau überflüssig macht |
+| TensorFlow.js                                    | 122 (gemessen)    | Faktor 1,65; 145 KB gzip; BatchNorm über den ganzen Stapel; Netz zweimal definiert (NHWC/NCHW) |
+| TensorFlow.js mit eigenem Kernel für die Gewichtsgradienten | ~37    | Abhängigkeit, BatchNorm und doppeltes Netz wie oben; `registerKernel` unerprobt |
+| 12 statt 8 Worker                                | ~160              | die übrigen 4 sind Effizienzkerne             |
+| WebAssembly-SIMD                                 | unbelegt          | höchstens ~3×; neue Toolchain im Container    |
+
+- **Chrome stuft einen verborgenen Tab herab:** Worker laufen auf Effizienzkernen, Timer werden
+  gedrosselt, die Restzeit steigt. Die Trainingsseite im sichtbaren Fenster laufen lassen.
+- **Ersetzen statt ergänzen:** Gemessen am Archiv, 501 Fotos ab 1.2.2026 mit vier Netzen; Soll ist
+  die Handerfassung.
+
+| Variante                                   | gelesen (501) | Handerfassung (78): richtig / falsch / still falsch |
+|--------------------------------------------|---------------|-----------------------------------------------------|
+| klassisch                                  | 470           | 48 / 5 / 4                                          |
+| **Netz ersetzt das Segmentlesen**          | 493–496       | 73–74 / 2–3 / 1–2                                   |
+| Netz liest nur, wo das Segmentlesen abweist | 496–498      | 69–70 / 7–8 / 5–6                                   |
+
+  Ergänzen behält die Fehler des Segmentlesens und legt die des Netzes drauf; Ersetzen behebt sie.
+  Der erste Lauf im Browser am Handy-Bestand (Testsatz 292 Fotos) zeigte das Gegenteil: klassisch
+  260 gelesen, 1 still falsch; neues Netz 284 gelesen, 3 still falsch. Soll dort sind die
+  bestätigten Messpunkte, die meist aus dem klassischen Lesen stammen; das begünstigt klassisch.
+- **Zeit:** Lesen mit Netz (2 Wege × 8 Felder) unter Hermes am Mac etwa 1,1 s je Foto. Auf dem S22
+  dauert ein Foto mit Netz insgesamt etwa 3 s, kaum länger als klassisch; eine native Laufzeit
+  (ONNX) ist nicht nötig. Die Gewichte gehen als dasselbe Objekt in die Worklet-Runtimes und
+  werden dort je Netz einmal geladen; Fallstricke: `.claude/rules/erkennung-worklet-runtime.md`.
+- **Verworfen: Training auf dem Handy.** Hermes rechnet ohne JIT; gemessen 170 ms je Ausschnitt
+  und Trainingsschritt unter Hermes am Mac, hochgerechnet aufs S22 16–19 min für ein Nachlernen
+  und 8–9 h für ein Neutraining. Das Handy liest nur.
+- **Verworfen: Displayfinder als Netz,** das die vier Ecken des Displays auf dem ganzen Foto sucht.
+  Eckenfehler Median 16 px gegen 3 px zwischen den beiden klassischen Wegen; liest keine der 11
+  Abweisungen der Displaysuche und kostet auf dem S22 etwa 1,6 s mehr je Foto. Der Hebel ist der
+  Leser, nicht die Suche.
+- **Verworfen: automatische Parametersuche** über die Konstanten der Erkennung (`FLOOR`, `RATIO`,
+  `MARGIN`, `GLASS`, `BAND`). Die Erkennung lernt über das Netz; die Konstanten ändern sich nur
+  noch bei Bedarf von Hand.
 
 ### Andere Geräte und Tastensuche
 
@@ -342,6 +436,10 @@ Segmente, Plausibilität), `messwerte.ts` (Kombination, Markierung „unsicher" 
 
 - `make test-archiv` schlägt fehl unter 87,5 % gelesen oder bei mehr als 5 unmarkiert falschen
   Werten in der Handerfassung (`ocr-prototyp/auswertung_ts.py`).
+- **Woran abgewiesene Fotos scheitern** (3.12.2026; `readValues()` meldet den Ausgang je Weg, der
+  Archivtest zählt): von 187 scheitern 150 auf beiden Wegen am Segmentmuster, 14 an Werten, die
+  sich zwischen den Wegen widersprechen, 12 an unplausiblen Werten und nur 11 ganz oder teilweise
+  an der Displaysuche. Der Hebel liegt im Segmentlesen, nicht im Finden des Displays.
 - **Vorzeichenfix im Tastenweg (5.10.2026):** `cropRegion` drehte mit `−angle` und verdoppelte die
   Neigung, statt sie aufzuheben; aus Python übernommen. `GLASS` und `BAND` waren auf die verdrehten
   Ausschnitte eingemessen, deshalb allein mit `+angle` schlechter (still falsch 6). Die Tastenwinkel
@@ -400,6 +498,13 @@ eine schmale Schnittstelle `Sql`, damit die Tests sie mit `node:sqlite` prüfen.
 eine Liste von SQL-Anweisungen, der Stand steht in `PRAGMA user_version`; `migrate()` spielt sie
 beim App-Start ein, je Migration eine Transaktion. Nur anhängen, nie ändern.
 
+**Fotos zum Nachlernen** liegen in einer eigenen Datei `fotos.db`, die `app/src/db.ts` beim Öffnen
+als Schema `fotos` anhängt; eigene Migrationen mit Stand in `PRAGMA fotos.user_version`.
+expo-sqlite legt beide Dateien unter `files/SQLite/` ab. Getrennt, weil `serializeSync()` nur
+`main` sichert: Die Datensicherung bleibt klein. Ein Foto trägt Zeit und Werte selbst, ohne
+Verweis auf `messpunkt`: Fremdschlüssel gelten nicht über Dateigrenzen, und `einspielen()` vergibt
+neue IDs. Das JPEG entsteht beim Aufheben neu über dieselbe Verkleinerung wie für die Erkennung.
+
 ### Export und Cloud
 
 - **SQLite:** `serializeSync()` von expo-sqlite, in den gewählten Ordner geschrieben.
@@ -412,6 +517,10 @@ beim App-Start ein, je Migration eine Transaktion. Nur anhängen, nie ändern.
 - **Android-Backup:** `allowBackup: true` in `app/app.json`, ausdrücklich gewählt (5.10.2026). Die
   Datenbank geht ins Google-Backup des Handys, sofern dort eingeschaltet; ab Android 9 mit
   Displaysperre Ende-zu-Ende-verschlüsselt. Ergänzt die Sicherung von Hand, ersetzt sie nicht.
+  **`fotos.db` ist ausgenommen:** Über 25 MB je App sichert Android gar nichts mehr, auch die
+  Messwerte nicht. Expo bietet nur `allowBackup`; die Backup-Regeln (`fullBackupContent` bis
+  Android 11, `dataExtractionRules` ab 12, nur Cloud) legt ein Config-Plugin in `app/app.config.ts`
+  an. Die Übertragung von Gerät zu Gerät nimmt die Fotos mit.
 - **Google Drive über das Share-Sheet:** Android bietet „In Drive speichern". Kein OAuth nötig.
 - **Ein Dialog für Gerät und Drive:** gibt es nur als Speichern-unter (`ACTION_CREATE_DOCUMENT`);
   expo-file-system 57 bietet nur die Ordnerwahl (`ACTION_OPEN_DOCUMENT_TREE`), in der Drive
@@ -421,9 +530,109 @@ beim App-Start ein, je Migration eine Transaktion. Nur anhängen, nie ändern.
   Screen auf „In Produktion", sonst laufen die Tokens nach 7 Tagen ab. Lohnt erst für automatischen
   Sync.
 
+## Lern-Modus
+
+Die Seite „Lernen“ der App schaltet einen HTTPS-Server im WLAN ein (`https://<IP>:8443`). Chrome am
+Mac lädt von dort die Trainingsseite, koppelt sich, gleicht die Fotos ab, trainiert, misst und
+schickt das Netz zurück. Code: Kotlin-Modul `app/modules/lernmodus/`, Routen in
+`app/src/lernmodus.ts`, Seite in `app/trainingsseite/`.
+
+### Server
+
+- **NanoHTTPD 2.3.1** (letzte Version 2016, ungepflegt, stabil) hinter einer schmalen eigenen
+  Schnittstelle in `Server.kt`. Ein eigener Server auf `SSLServerSocket` (~150–250 Zeilen HTTP)
+  ersetzt ihn dort, ohne dass sich der Rest ändert.
+- **Fallen in NanoHTTPD:** gzip ist abgeschaltet — NanoHTTPD gzippt `text/*` und JSON chunked,
+  selbst eine 204, und Chrome las die Bytes als nächste Antwort. Status, die NanoHTTPD nicht kennt
+  (422, 504), laufen über einen eigenen Rückfall; sonst bricht die Verbindung ab. Bleibt ein
+  Anfragekörper ungelesen, schließt die Verbindung, sonst stünden seine Bytes als nächste Anfrage
+  auf der Keep-alive-Verbindung.
+- **Nur im Vordergrund:** Der Server stoppt, sobald die App in den Hintergrund geht; solange er
+  läuft, bleibt der Bildschirm an. Er bindet nur an die WLAN-Adresse, mit festem Port, weil Chromes
+  Zertifikatsausnahme je Host gilt.
+- **Brücke Kotlin ↔ JS:** Bytes bleiben in Kotlin. Der Anfragekörper landet als Datei im Cache
+  (bis 64 MB), JS bekommt Methode, Pfad, Kopfzeilen und Dateipfad und antwortet mit Status und JSON
+  oder einem Dateipfad, den Kotlin streamt; Zeitlimit 120 s. Begleitdaten zu Bytes (Archivfoto,
+  Netz) stehen als JSON in einer Kopfzeile, ohne eigenes Containerformat.
+- **Trainingsseite:** `buildenv/build-apk.sh` bündelt sie mit esbuild in die Assets des Moduls.
+  Jede Änderung an der Seite kostet einen APK-Build; die Logik liegt deshalb in TS-Modulen mit
+  Node-Tests, die Seite selbst bleibt dünn.
+
+### Zertifikat und Chrome
+
+- **Selbst erzeugt beim ersten Start:** EC P-256, X.509 von Hand kodiert und selbst geprüft, als
+  PKCS12 in `filesDir` behalten. BouncyCastle hätte die APK um 8–9 MB vergrößert. Ohne IP im
+  Zertifikat: sonst müsste bei jedem IP-Wechsel ein neues entstehen.
+- **Chrome warnt** (unbekannter Aussteller, `COMMON_NAME_INVALID`); nach dem Wegklicken gilt die
+  Ausnahme 7 Tage je Host und Zertifikat. Belegt mit dem S22 und Chrome am Mac: secure context,
+  `crossOriginIsolated` (COOP/COEP an jeder Antwort), WebGPU, OPFS mit etwa 10 GB Kontingent. Ein
+  Eintrag im Schlüsselbund ist nicht nötig.
+- **Fingerabdruck auf der Seite „Lernen“:** die ersten 8 Byte des SHA-256-Fingerabdrucks, so
+  geschrieben wie in Chromes Zertifikatsansicht. Vor dem Wegklicken der Warnung vergleichen: Die
+  Kopplung ist nicht an den TLS-Kanal gebunden. Ein Angreifer im WLAN (ARP-Spoofing) könnte sein
+  eigenes Zertifikat zeigen und `POST /kopplung/<code>` ans Handy durchreichen; beide Seiten zeigten
+  denselben Code, das Cookie landete bei ihm.
+- **Kein HTTP-Cache, keine Service Worker.** `<a download>` scheitert mit „Netzwerkfehler“:
+  Chromes Download-Weg übernimmt die Ausnahme nicht. Dateien aus dem Lern-Modus deshalb immer per
+  `fetch`, gespeichert über `showSaveFilePicker()`.
+
+### Kopplung
+
+Die Seite erzeugt 6 Zeichen ohne Verwechsler wie 0/O, das Handy zeigt sie mit „Bist das du?“. Nach
+Ja setzt es einen Sitzungsschlüssel als Cookie (32 Zufallsbytes, `Secure`, `HttpOnly`,
+`SameSite=Strict`). Es gibt eine Sitzung; sie endet mit dem Modus. Kotlin prüft sie vor jeder Route
+außer Seitendateien und Kopplung, noch vor dem Lesen des Körpers: ohne Sitzung 403.
+
+### Routen
+
+| Route                                     | Zweck                                                        |
+|-------------------------------------------|--------------------------------------------------------------|
+| `POST /kopplung/<code>`                   | Kopplung; wartet bis 60 s auf Ja oder Nein                   |
+| `GET /info`                               | Version der App                                              |
+| `GET /fotos/index`                        | JSON je Foto: `id`, Zeit, Werte, Größe                       |
+| `GET /fotos/batch?ab=<id>`                | Fotos ab `id` bis 16 MiB als `multipart/form-data`           |
+| `GET /fotos.db`                           | ganze Foto-Datenbank (`VACUUM INTO`), etwa 375 MB            |
+| `GET /archiv`, `PUT /archiv`              | Dateinamen der hochgeladenen Archivfotos; ein Archivfoto     |
+| `GET /netze/leser`, `GET /netze/leser/aktiv` | Netze ohne Gewichte; Gewichte des aktiven                 |
+| `PUT /netze/leser`                        | neues Netz samt Kennzahlen vorschlagen                       |
+
+### Fotos zur Trainingsseite
+
+- **Index plus Stapel nach Bytegrenze,** weder 340 MB am Stück noch 1.500 Einzelabrufe. Chrome
+  zerlegt den Stapel nativ mit `formData()`; jeder Teil trägt `filename`, sonst käme er als Text an
+  und die Bytes gingen verloren. Die Seite cacht je `id` in OPFS, holt nur Fehlendes und entfernt,
+  was im Index fehlt.
+- **Kotlin liest `fotos.db` selbst** über die Plattform-SQLite, nur lesend, und streamt Foto für
+  Foto. Zwei SQLite-Kopien im selben Prozess sehen ihre Sperren gegenseitig nicht; expo-sqlite
+  schreibt mit Rollback-Journal. Deshalb `OPEN_READONLY` (rollt kein Journal zurück) und ein leerer
+  Fehler-Handler — Androids Standard löscht die Datei bei vermuteter Beschädigung. Ein Stapel
+  während einer Aufnahme kann scheitern; der nächste Abgleich holt nach.
+- **Archivfotos hochladen:** Die Seite liest die Erfassungstabellen selbst und schickt die Werte
+  je Foto mit; das Handy bekommt keinen CSV-Parser. Es liest die EXIF-Zeit, verkleinert wie bei der
+  Aufnahme und nimmt sonst einen Messpunkt derselben Zeit. Gemessen 0,37 s je Foto, das ganze
+  Archiv etwa 9 min.
+- **Foto-Datenbank herunterladen:** Sicherung und Quelle, um die Fotos des Handys am Mac nach
+  `daten/nachlernen/` zu holen.
+
+### Netze
+
+- **Tabelle `netz` in der Hauptdatenbank:** Art, Trainingszeit, höchste verwendete `foto.id`,
+  Kennzahlen, Versionen, Gewichte, aktiv (höchstens eins je Art). Je Art bleiben das aktive und die
+  5 neuesten. Sie gehen in die Datensicherung, je Netz 0,5 MB: so bleibt sie unter der
+  25-MB-Grenze des Google-Backups. `einspielen()` übernimmt keine Netze.
+- **Prüfung vor der Übernahme:** Die Seite hält 20 % der Fotos per Hash der Aufnahmezeit zurück,
+  bei jedem Training dieselben, und misst dort klassisch, aktives und neues Netz (gelesen,
+  richtig, falsch, still falsch). Das Handy misst nicht nach (kostete etwa 15 min), es prüft die
+  Kennzahlen: still falsch nicht mehr **und** gelesen nicht weniger als das aktive Netz, ohne Netz
+  als klassisch. Eine Verletzung warnt rot, Übernehmen bleibt möglich; gespeichert wird erst auf
+  Tipp.
+- **Neue Fotos zählen** über `foto.id` größer als die höchste, die ein Netz verwendet hat, nicht
+  über Zeiten: ein Archivfoto trägt eine alte EXIF-Zeit.
+
 ## Lokal auf dem Mac
 
 - Docker Desktop mit Rosetta-Emulation für amd64
 - Android-Emulator (Kommandozeilenwerkzeuge oder Android Studio)
 - Android-Handy: Installation aus unbekannten Quellen erlauben
-- Mac und Handy im selben WLAN (`make serve-apk`)
+- Mac und Handy im selben WLAN (`make serve-apk`, Lern-Modus)
+- Chrome für die Trainingsseite des Lern-Modus
